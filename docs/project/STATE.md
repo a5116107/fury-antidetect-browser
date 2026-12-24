@@ -1,12 +1,12 @@
 # Project state
 <!-- resume:start -->
-Task: AG05 team reset fence closed; remaining AG05/AG15 acceptance.
+Task: AG05 erase/replay isolation verified; next actual Agent epoch flow.
 Authorization: Continue; push origin/custom/main; preserve Docker/WSL/data.
-Verified: real PG82/82; team reset HTTP PASS; strict Clippy and Desktop build PASS.
-Result: reset_profile, durable erasing barrier, epoch fence and bundle deletion pass.
-Evidence: PM§38.7.2.3; IDENTITY_TEAM_RESET; verify-profile-group-schema --server-tests.
-Next: resume AG15 Chromium/native acceptance; AG05 remains partial for its other dependencies.
-Attempt: 2
+Verified: Win/Linux Server83/83, HTTP isolation, strict Clippy/build PASS.
+Result: competing preview stays prepared; revoke preserves files; 8 resumes one receipt.
+Evidence: PM§38.7.2.3; dist-win/team-reset-isolation-*; baseline failure preserved.
+Next: sync fix; verify team Agent next-epoch launch and stale local-data fence.
+Attempt: 3
 Wait: ext4 mount approval; Windows native UI deferred; Docker/WSL intact.
 Release: Operator grants mount/native window; developer owns remaining code/regressions.
 Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),delete blocked before execution;releases;no retry.UnknownDec6 retained.
@@ -51,10 +51,10 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
   AG01/02 Win/Linux native DevTools/export + same-core regressions pass (§§38.15.17–18);
   0304 one-shot native+OTP fix bothOS PASS(§38.15.19);team fill/wipe/final+AG04 open;4gates stay.
 - AG05 local adapters14/14 verified (§§38.7.2–3); team identity/launch wait-authority
-  PASS (§38.7.2.1–2). Team reset generation/old-client fence, scope/receipt,
-  bundle deletion, lease barrier and real HTTP/PG 82/82 PASS (§38.7.2.3); local
-  reset and EW21 retained. Typed cache reuses qualified types; full AG05 remains
-  partial until its other original dependencies close.
+  PASS (§38.7.2.1–2). Reset generation/old-client fence and erase/replay isolation
+  pass Win/Linux HTTP+real-PG83/83 (§38.7.2.3); owned fixtures reclaimed. Actual
+  Agent epoch flow next;local reset/EW21 retained. Typed cache reuses qualified
+  types; full AG05 remains partial until its other original dependencies close.
 - AG09 local tabs/fields/upload/network/console/HAR/client/cancel (§38.19.3) verified; Firefox
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.
@@ -70,7 +70,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
   authorized package/install/rollback remain. Group/website/Cookie regressions
   (§§42–44.17), EW25 docs/build and platform/runner/bridge evidence (§§44.12–17)
   retained; stale comments/diagnostics removed. Agent strict0both
-  (Linux781/2 ignored, Win770/2); Desktop84/83; Server81/81 real-PG no skips
+  (Linux781/2 ignored, Win770/2); Desktop84/83; Server83/83 real-PG no skips
   (§38.28/§44.21); final two-client Win/Linux checks pass. Three serde_json findings
   fixed at1.0.157; curve/rsa audit observations remain.
 ## External observations and release conditions
@@ -83,7 +83,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
 - PM14 operator supplies owned feed/certificate and actual signed target update;
   second physical machine/OS-bound data/agreed dataset/window for restore/RTO.
   WSLg lost focus. XOpenDisplay(:0) failed. Host restores X0 for rerun (PM §28).
-- Live team-service migration/deployment needs separate authorization;0023–30 were
+- Live team-service migration/deployment needs separate authorization;0023–31 were
   verified only in disposable PG, not silently applied to an external service.
 - Host blocked historical memory/Gecko/GTK roots in [DECISIONS.md](DECISIONS.md),
   plus dist-win/gecko-linux-{ui,build.sh,cache-prepare.py}:10files/9869847B;

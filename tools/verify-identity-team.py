@@ -76,8 +76,8 @@ def verify(api, owner, member, stranger, proxy, inspect, home):
         action="prepare", request=dict(
             request_id=str(uuid.uuid4()), mode="reset", copy=None
         )
-    ), expected=(400, 403))
-    assert denied.get("missing_permission") == "reset_profile", denied
+    ), expected=(403,))
+    assert status == 403 and denied.get("missing_permission") == "reset_profile", denied
     assert api("GET", path, member_token) == original
     plan = prepare(member_token)
     assert api("GET", path, member_token)["seed"] == original["seed"], (
@@ -448,6 +448,10 @@ def verify(api, owner, member, stranger, proxy, inspect, home):
         ack=True,
         erase_data=True,
     )
+    competing = prepare(token, "reset")
+    competing_command = dict(
+        **confirm(competing), data_version=competing["reset"]["version"], erase_data=True
+    )
     lease = api(
         "POST", f"/v1/profiles/{profile}/lock", token,
         dict(machine_id="reset-holder", machine_name="Reset holder", force=False,
@@ -462,7 +466,73 @@ def verify(api, owner, member, stranger, proxy, inspect, home):
         "POST", f"/v1/profiles/{profile}/unlock", token,
         dict(lock_token=lease["lock_token"]),
     )
-    receipt = api("POST", path, member_token, dict(action="reset", request=reset_command))
+    # A directory where the recorded file should be is a genuine, portable
+    # remove_file failure. Only this disposable fixture is changed.
+    bundle.unlink()
+    bundle.mkdir()
+    status, interrupted = api(
+        "POST", path, member_token, dict(action="reset", request=reset_command), expected=(409,)
+    )
+    assert status == 409 and interrupted.get("message") == "identity.resetIncomplete"
+    assert inspect(f"SELECT reset_phase FROM profiles WHERE id='{profile}';") == "erasing"
+    status, rejected = api(
+        "POST", path, token, dict(action="reset", request=competing_command), expected=(409,)
+    )
+    assert status == 409 and rejected.get("message") == "identity.resetIncomplete"
+    owner_records = api("GET", path, token)["records"]
+    assert next(r for r in owner_records if r["plan"]["operation_id"] == competing_command["operation_id"])["reset"]["phase"] == "prepared", (
+        "a competing prepared operation must not enter an existing erase barrier"
+    )
+    bundle.rmdir()
+    bundle.write_bytes(payload)
+    # Pause at the real bundle read after the durable barrier. The erase
+    # transaction must own the identity advisory lock throughout this wait and
+    # must recheck authority before unlinking any file when the read resumes.
+    for revoke in ("session", "permissions"):
+        actor = api("POST", "/v1/auth/login", body=dict(
+            email="member@example.test", password="fixture-password-strong-enough"
+        ))["token"]
+        marker = "fury_reset_erase_" + uuid.uuid4().hex
+        waiting_query = "SELECT s3_key FROM bundles WHERE profile_id=$1"
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            barrier = pool.submit(inspect, f"BEGIN; LOCK TABLE bundles IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(30) /* {marker} */; COMMIT;")
+            try:
+                deadline = time.monotonic() + 8
+                while inspect(f"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND state='active' AND wait_event='PgSleep' AND query LIKE '%{marker}%');") != "t":
+                    assert time.monotonic() < deadline and not barrier.done(), "Owned erase barrier readiness"
+                    time.sleep(.05)
+                waiting = pool.submit(api, "POST", path, actor, dict(action="reset", request=reset_command), (401,) if revoke == "session" else (403,))
+                deadline = time.monotonic() + 8
+                while inspect(f"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE usename='fury_fixture' AND wait_event_type='Lock' AND query='{waiting_query}');") != "t":
+                    assert time.monotonic() < deadline and not waiting.done(), "Reset must actually wait before erasing"
+                    time.sleep(.05)
+                assert inspect(f"SELECT EXISTS(SELECT 1 FROM pg_stat_activity a JOIN pg_locks l ON l.pid=a.pid WHERE a.usename='fury_fixture' AND a.query='{waiting_query}' AND l.locktype='advisory' AND l.granted);") == "t", (
+                    "the eraser must retain profile identity authority while reading bundle keys"
+                )
+                if revoke == "session":
+                    digest = hashlib.sha256(actor.encode()).hexdigest()
+                    inspect(f"DELETE FROM sessions WHERE token_hash=decode('{digest}','hex');")
+                else:
+                    grant(["view", "edit_fingerprint"])
+            finally:
+                assert inspect(f"SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND query LIKE '%{marker}%';") == "t"
+                try:
+                    barrier.result(timeout=8)
+                except AssertionError:
+                    pass
+                else:
+                    raise AssertionError("Owned erase barrier must be explicitly released")
+            waiting.result(timeout=8)
+        assert bundle.read_bytes() == payload, "authority lost during the read must preserve bundle bytes"
+        assert inspect(f"SELECT data_epoch::text||':'||current_version::text||':'||reset_phase FROM profiles WHERE id='{profile}';") == "0:1:erasing"
+        grant(["view", "edit_fingerprint", "reset_profile"])
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        receipts = list(pool.map(
+            lambda _: api("POST", path, member_token, dict(action="reset", request=reset_command)),
+            range(8),
+        ))
+    receipt = receipts[0]
+    assert all(result == receipt for result in receipts), "concurrent resumes return one immutable reset receipt"
     assert receipt["mode"] == "reset" and receipt["state"] == "applied"
     assert receipt["seed"] == reset_plan["plan"]["next_seed"]
     assert not bundle.exists(), "team reset removes the server-side bundle bytes"
@@ -470,6 +540,24 @@ def verify(api, owner, member, stranger, proxy, inspect, home):
         f"SELECT data_epoch::text||':'||current_version::text||':'||reset_phase FROM profiles WHERE id='{profile}'::uuid;"
     ) == "1:0:ready"
     assert api("POST", path, member_token, dict(action="reset", request=reset_command)) == receipt
+    status, mismatched = api("POST", path, member_token, dict(
+        action="reset", request={**reset_command, "data_version":"stale"}
+    ), expected=(409,))
+    assert status == 409 and mismatched.get("message") == "identity.changed"
+    # Version numbers restart at one in the next epoch. A late retry of the
+    # completed reset must not unlink this reused path or its new metadata.
+    new_payload = b"new generation data must survive an old receipt replay"
+    bundle.write_bytes(new_payload)
+    inspect(
+        f"INSERT INTO bundles (id, profile_id, version, kind, s3_key, size_bytes, sha256, wrapped_dek, uploaded_by) "
+        f"VALUES ('{uuid.uuid4()}'::uuid, '{profile}'::uuid, 1, 'snapshot', '{profile}/1.bundle', "
+        f"{len(new_payload)}, decode('00','hex'), decode('00','hex'), '{owner['user_id']}'::uuid); "
+        f"UPDATE profiles SET current_version=1 WHERE id='{profile}'::uuid;"
+    )
+    assert api("POST", path, member_token, dict(action="reset", request=reset_command)) == receipt
+    assert bundle.read_bytes() == new_payload, "late reset replay preserves the next generation's bytes"
+    assert inspect(f"SELECT data_epoch::text||':'||current_version::text FROM profiles WHERE id='{profile}';") == "1:1"
+    assert inspect(f"SELECT count(*) FROM bundles WHERE profile_id='{profile}';") == "1"
     status, old_client = api(
         "POST", f"/v1/profiles/{profile}/lock", token,
         dict(machine_id="legacy-client", machine_name="Legacy client", force=False),
@@ -490,6 +578,7 @@ def verify(api, owner, member, stranger, proxy, inspect, home):
         "IDENTITY_TEAM_RESET: PASS (explicit reset_profile denial/grant; independent preview and confirmation; running lease barrier; bundle bytes and DB version erased; epoch rotated; legacy lock fenced; upgraded lock returns current epoch)",
         flush=True,
     )
+    print("IDENTITY_TEAM_RESET_ISOLATION: PASS (real erase failure; competing preview unchanged; advisory lock through bundle read; session/permission revoke preserves bytes; eight resumed requests one receipt; mismatched replay rejected; new generation survives late replay)", flush=True)
     api("DELETE", f"/v1/projects/{project}", token)
     api("DELETE", f"/v1/org/domain-lists/{domain_list}", token)
     print("IDENTITY_TEAM_WAIT_AUTHORITY: PASS (actual HTTP/PG; identity/profile/operation/audit waits; session and fingerprint/create revocation; status/replays; zero denied mutations)", flush=True)

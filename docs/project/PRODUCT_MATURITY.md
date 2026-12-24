@@ -2828,6 +2828,26 @@ target/debug/fury-server.exe --identity-only` 输出`IDENTITY_TEAM_RESET: PASS`�
 临时 tmpfs PostgreSQL 与服务已回收。源码编译、严格 Clippy（shared/server/
 agent/desktop）及 Desktop TypeScript/Vite production build 通过。
 
+恢复隔离回归已闭合：原 HTTP 红测复现删除失败后第二份预览错误进入 erasing。
+现在先提交持久屏障，再在同一事务／profile identity 锁内重读回执、读取 bundle
+键、删除文件并最终写回；竞争预览保留 prepared，完成回执在文件操作前返回。
+删除前的数据库等待结束后及逐个删除前重验当前会话和 reset_profile；重放仍检查
+独立确认、操作拥有者与原版本，错误 data_version 返回409而非旧成功回执。
+
+原验证器实际构造文件删除失败、跨成员竞争、bundle 表等待及会话／权限撤销，
+确认撤权保留文件与 erasing 屏障；8路恢复只产生同一回执。下一 epoch 复用
+`1.bundle` 路径后，旧回执重放保留新文件、metadata及版本。后者以隔离夹具写入
+新代数据，不冒充实际 Agent 上传。Windows／Linux 最终 Server 的原 HTTP
+验证均输出 `IDENTITY_TEAM_RESET_ISOLATION: PASS`，并通过原 identity／launch
+等待权限与全部 identity 检查；两OS真实非超级用户 PostgreSQL 全套各83/83，
+零失败／忽略／数据库跳过，严格 all-target Server Clippy／build均通过。
+Ruff E9/F、Python AST及diff检查通过；未变Agent／Desktop／UI复用前述证据，
+未声称本轮重跑。最小红绿与双平台日志为`dist-win/team-reset-isolation-*`。
+Windows Server SHA-256为`b1faefc6e66d22346e3aad3aa5d29d3949530fb7a17b2b34e2c0d33ac087ee2a`，
+Linux为`2633b5049ef0678a97a4746ccdd40af5928ce973868d29c2143bdd69e2917551`。
+本轮无新增迁移、依赖、接口、UI或生产测试钩子；服务／tmpfs数据库随验收回收，
+原Docker／WSL、真实数据、安装版与受保护历史对象保持，AG05仍partial。
+
 #### 38.7.3 类型化缓存兼容适配合同（2026-12-18）
 
 沿原第6路由接入现有`api_cookie_command`及签名`site_plan/site_apply`，不另建清理器。

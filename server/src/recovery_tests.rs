@@ -686,6 +686,55 @@ async fn team_reset_rotates_data_epoch_and_fences_old_uploads() {
 }
 
 #[tokio::test]
+async fn team_reset_keeps_competing_previews_out_of_an_interrupted_erase() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+    let f = autofill_fixture(&w).await;
+    let path = format!("/v1/profiles/{}/identity", f.profile);
+    let mut plans = Vec::new();
+    for _ in 0..2 {
+        let (status, plan) = call(&w, &path, Some(&f.owner), Some(json!({
+            "action":"prepare", "request":{
+                "request_id":uuid::Uuid::now_v7().to_string(), "mode":"reset", "copy":null
+            }
+        }))).await;
+        assert_eq!(status, StatusCode::OK);
+        plans.push(plan);
+    }
+    // Represent a process interruption after the durable barrier committed.
+    // The HTTP verifier separately creates a genuine remove_file failure.
+    let mut tx = w.pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE profiles SET reset_phase='erasing' WHERE id=$1::uuid")
+        .bind(&f.profile).execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE profile_identity_operations SET record=jsonb_set(record,'{reset,phase}','\"erasing\"'::jsonb) WHERE id=$1::uuid")
+        .bind(plans[0]["plan"]["operation_id"].as_str().unwrap()).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let command = |plan: &Value| json!({"action":"reset", "request":{
+        "operation_id":plan["plan"]["operation_id"],
+        "expected_version":plan["plan"]["expected_version"],
+        "data_version":plan["reset"]["version"], "ack":true, "erase_data":true
+    }});
+    let (status, denied) = call(&w, &path, Some(&f.owner), Some(command(&plans[1]))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(denied["message"], "identity.resetIncomplete");
+    let (status, progress) = call(&w, &path, Some(&f.owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let other = progress["records"].as_array().unwrap().iter()
+        .find(|record| record["plan"]["operation_id"] == plans[1]["plan"]["operation_id"]).unwrap();
+    assert_eq!(other["reset"]["phase"], "prepared");
+    assert!(other["result"].is_null());
+    let (status, result) = call(&w, &path, Some(&f.owner), Some(command(&plans[0]))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result["mode"], "reset");
+    let receipts = futures_util::future::join_all((0..8).map(|_| {
+        call(&w, &path, Some(&f.owner), Some(command(&plans[0])))
+    })).await;
+    assert!(receipts.iter().all(|(status, receipt)| *status == StatusCode::OK && *receipt == result));
+    w.pool.close().await;
+}
+
+#[tokio::test]
 async fn credential_autofill_rechecks_session_and_permissions_after_waits() {
     let _guard = DB_LOCK.lock().await;
     for table in ["profile_locks","credentials","autofill_tokens"] {

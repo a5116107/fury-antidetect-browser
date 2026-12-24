@@ -6004,3 +6004,46 @@ passed 82/82 and reclaimed its tmpfs fixture. Strict Clippy passed for
 shared/server/agent/desktop and the Desktop TypeScript/Vite production build
 passed. AG05 remains partial until its other original dependencies and global
 acceptance are closed; global totals remain 57 = 30 verified / 20 partial / 7 pending.
+
+## 2026-12-24 AG05 team reset erase/replay isolation
+
+The real HTTP red test reproduced a competing prepared reset becoming `erasing`
+after another member's reset had committed its durable barrier and failed to
+unlink a bundle. Review also found that the original eraser released the
+identity advisory lock before reading keys/unlinking files and only reread the
+receipt afterward. That ordering could let a late resume touch filenames reused
+by the next data epoch. The red observation is retained in
+`dist-win/team-reset-isolation-windows-red.log`.
+
+The existing handler now checks the current profile barrier before entering
+erase, commits that durable barrier, then keeps one transaction and identity
+lock across receipt reread, bundle-key lookup, unlink and final publication.
+Current session and `reset_profile` are rechecked after the potentially blocking
+bundle read and before each unlink. A competing preview remains `prepared`;
+an applied receipt returns before any filesystem work. Confirmation, mode,
+operation ownership and both original versions are validated before replay, so
+a changed `data_version` returns 409. Removed the unused handler state argument;
+there is no parallel implementation, new migration, permission, dependency,
+endpoint, UI or production test hook.
+
+The existing HTTP verifier exercises a genuine directory-as-file unlink failure,
+competing members, a real bundle-table lock, session and permission revocation,
+eight concurrent resumes, invalid-version replay and next-epoch reuse of
+`1.bundle`. Revocation preserves bytes and the durable barrier; all resumes
+return one immutable receipt. Next-generation fixture bytes and metadata remain
+unchanged by late replay; that assertion uses fixture insertion, not an Agent
+upload. Both Windows and Linux current-source Server processes passed this
+matrix and all existing identity/launch wait-authority checks. Full real
+non-superuser PostgreSQL suites passed 83/83 on each OS, without database skips;
+strict all-target Server Clippy/build, Ruff E9/F, Python AST and diff checks
+passed. Receipts are retained under `dist-win/team-reset-isolation-*`.
+
+Windows Server SHA-256: `b1faefc6e66d22346e3aad3aa5d29d3949530fb7a17b2b34e2c0d33ac087ee2a`.
+Linux Server SHA-256: `2633b5049ef0678a97a4746ccdd40af5928ce973868d29c2143bdd69e2917551`.
+The HTTP and suite fixtures reclaimed their services and tmpfs PostgreSQL without
+persistent database volumes. Existing caches, installed app, real profiles,
+Docker/WSL and protected historical cleanup paths remain unchanged. Prior
+Agent/Desktop/UI checks were reused, not rerun or presented as native acceptance.
+This closes the erase/replay isolation defect, not AG05's remaining original
+dependencies, AG15's media/native checks or live service deployment. Global
+totals remain 57 = 30 verified / 20 partial / 7 pending.

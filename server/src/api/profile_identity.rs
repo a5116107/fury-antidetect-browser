@@ -213,7 +213,7 @@ async fn change(
         ensure_room_for_profiles(&mut db, &state.limits, 1).await?;
     }
     if let Change::Reset(request) = change {
-        return apply_team_reset(state, db, id, headers, request).await;
+        return apply_team_reset(db, id, headers, request).await;
     }
     let mut tx = db.begin().await?;
     view_authority(&mut tx, &caller, &headers, id).await?;
@@ -427,7 +427,6 @@ async fn change(
 /// older client sees the same fence even though identity operation rows are
 /// actor-scoped by RLS.
 async fn apply_team_reset(
-    _state: Arc<AppState>,
     mut db: auth::Db,
     id: Uuid,
     headers: axum::http::HeaderMap,
@@ -443,10 +442,6 @@ async fn apply_team_reset(
         .await?;
     let mut value = record(&mut tx, id, caller.user_id, &request.operation_id).await?;
     authority(&mut tx, &caller, &headers, id, false, true).await?;
-    if let Some(result) = value.result.clone() {
-        tx.commit().await?;
-        return Ok(Json(serde_json::to_value(result).map_err(anyhow::Error::from)?));
-    }
     if !request.ack || !request.erase_data {
         return Err(input("identity.resetConfirmationRequired"));
     }
@@ -458,7 +453,14 @@ async fn apply_team_reset(
     if request.expected_version != value.plan.expected_version || request.data_version != data.version {
         return Err(input("identity.changed"));
     }
+    if let Some(result) = value.result.clone() {
+        tx.commit().await?;
+        return Ok(Json(serde_json::to_value(result).map_err(anyhow::Error::from)?));
+    }
     if data.phase == ResetPhase::Prepared {
+        // Another prepared operation (including another actor's RLS-scoped
+        // preview) cannot claim an erase that already belongs to this profile.
+        super::ensure_profile_ready(&mut tx, id).await?;
         let locked: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM profile_locks WHERE profile_id=$1 AND expires_at>clock_timestamp())",
         )
@@ -495,26 +497,13 @@ async fn apply_team_reset(
     } else if data.phase != ResetPhase::Erasing {
         return Err(input("identity.resetIncomplete"));
     }
+    authority(&mut tx, &caller, &headers, id, false, true).await?;
     tx.commit().await?;
 
-    let keys: Vec<String> = sqlx::query_scalar("SELECT s3_key FROM bundles WHERE profile_id=$1")
-        .bind(id)
-        .fetch_all(db.as_mut())
-        .await?;
-    let prefix = format!("{id}/");
-    for key in keys {
-        if !key.starts_with(&prefix) || key.contains("..") || key.contains('\\') {
-            return Err(ApiError::Internal(anyhow::anyhow!("invalid bundle key during identity reset")));
-        }
-        let path = super::bundle_root().join(&key);
-        match path.try_exists() {
-            Ok(false) => {}
-            Ok(true) => std::fs::remove_file(path)
-                .map_err(|_| ApiError::Conflict("identity.resetIncomplete".into()))?,
-            Err(_) => return Err(ApiError::Conflict("identity.resetIncomplete".into())),
-        }
-    }
-
+    // Commit the barrier before filesystem work, then keep the SAME profile
+    // lock from receipt re-read through unlink and final publication. A second
+    // resume must observe the applied receipt before touching any path that a
+    // new-generation upload could have reused.
     let mut finish = db.begin().await?;
     view_authority(&mut finish, &caller, &headers, id).await?;
     sqlx::query("SELECT profile_identity_lock($1)")
@@ -530,6 +519,27 @@ async fn apply_team_reset(
     let data = value.reset.as_ref().ok_or_else(|| input("identity.invalid"))?;
     if data.phase != ResetPhase::Erasing {
         return Err(input("identity.resetIncomplete"));
+    }
+    let keys: Vec<String> = sqlx::query_scalar("SELECT s3_key FROM bundles WHERE profile_id=$1")
+        .bind(id)
+        .fetch_all(&mut *finish)
+        .await?;
+    // The read above can block. Revalidate BEFORE irreversible filesystem work,
+    // not merely before publishing the final database receipt.
+    authority(&mut finish, &caller, &headers, id, false, true).await?;
+    let prefix = format!("{id}/");
+    for key in keys {
+        if !key.starts_with(&prefix) || key.contains("..") || key.contains('\\') {
+            return Err(ApiError::Internal(anyhow::anyhow!("invalid bundle key during identity reset")));
+        }
+        authority(&mut finish, &caller, &headers, id, false, true).await?;
+        let path = super::bundle_root().join(&key);
+        match path.try_exists() {
+            Ok(false) => {}
+            Ok(true) => std::fs::remove_file(path)
+                .map_err(|_| ApiError::Conflict("identity.resetIncomplete".into()))?,
+            Err(_) => return Err(ApiError::Conflict("identity.resetIncomplete".into())),
+        }
     }
     let next = seed::to_bytes(seed::from_hex(&value.plan.next_seed).ok_or_else(|| input("identity.invalid"))?);
     sqlx::query("DELETE FROM bundles WHERE profile_id=$1")
