@@ -1241,6 +1241,7 @@ export const vi: Record<Key, string> = {
   "perm.read_site_activity": "Xem trang web đã truy cập và siêu dữ liệu Cookie",
   "perm.manage_groups": "Quản lý nhóm môi trường và thứ tự dùng chung",
   "perm.manage_site_data": "Nhập, chỉnh sửa và xóa dữ liệu trang web",
+  "perm.reset_profile": "Đặt lại vĩnh viễn dữ liệu trình duyệt và danh tính",
   "ck.working": "Đang xử lý…",
   "ck.defaultScope": "Chỉ đọc ngữ cảnh người dùng mặc định. Bản xuất chưa đầy đủ; không nhập trực tiếp mục có phân vùng nguồn chưa xác định.",
   "cm.manage": "Quản lý Cookie",

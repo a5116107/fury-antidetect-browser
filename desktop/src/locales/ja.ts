@@ -1241,6 +1241,7 @@ export const ja: Record<Key, string> = {
   "perm.read_site_activity": "閲覧したサイトと Cookie のメタデータを表示",
   "perm.manage_groups": "環境グループと共有の並び順を管理",
   "perm.manage_site_data": "サイトデータのインポート・編集・消去",
+  "perm.reset_profile": "ブラウザーデータと識別情報を完全にリセット",
   "ck.working": "処理中…",
   "ck.defaultScope": "既定のユーザーコンテキストのみ読み取りました。完全なエクスポートではありません。元のパーティションが未確認の項目は直接インポートできません。",
   "cm.manage": "Cookie 管理",

@@ -6,8 +6,11 @@ import { useI18n, type Key } from "../i18n";
 
 export function ProfileIdentity({profile,scope,onBusy,onSeed}:{profile:Profile;scope:string;onBusy:(value:boolean)=>void;onSeed:(seed:string)=>void}) {
   const {t,say}=useI18n();
+  const canReset=profile.origin==="local"||profile.permissions.includes("reset_profile");
+  const canEdit=profile.origin==="local"||profile.permissions.includes("edit_fingerprint");
+  const canCopy=canEdit&&(profile.origin==="local"||profile.permissions.includes("create_profile"));
   const [status,setStatus]=useState<IdentityStatus|null>(null),[record,setRecord]=useState<IdentityRecord|null>(null);
-  const [mode,setMode]=useState<"copy"|"replace"|"reset">("copy");
+  const [mode,setMode]=useState<"copy"|"replace"|"reset">(canReset&&!canEdit?"reset":"copy");
   const [copy,setCopy]=useState<IdentityCopy>({name:`${profile.name} · ${t("identity.copyName")}`,proxy:true,locale:true,start_urls:false,annotations:false});
   const [ack,setAck]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[unknown,setUnknown]=useState(false);
   const [result,setResult]=useState<IdentityReceipt|null>(null),[restore,setRestore]=useState<IdentityRecord|null>(null);
@@ -16,10 +19,7 @@ export function ProfileIdentity({profile,scope,onBusy,onSeed}:{profile:Profile;s
   const flight=useRef(false),alive=useRef(true),panel=useRef<HTMLElement>(null);
   const persist=(id:string,action:"prepare"|"commit"|"restore"|"reset")=>sessionStorage.setItem(key,JSON.stringify({id,action}));
   const key=`fury.identity.pending:${scope}:${profile.origin}:${profile.id}`;
-  const canReset=profile.origin==="local"||profile.permissions.includes("reset_profile");
-  const canEdit=profile.origin==="local"||profile.permissions.includes("edit_fingerprint")||canReset;
   const gecko=isGeckoVersion(profile.overrides?.core_version);
-  const canCopy=profile.origin==="local"||profile.permissions.includes("create_profile");
   useLayoutEffect(()=>{onBusy(busy);return()=>onBusy(false)},[busy,onBusy]);
   const run=async(action:()=>Promise<void>)=>{
     if(flight.current)return;flight.current=true;setBusy(true);setError(null);
@@ -45,7 +45,7 @@ export function ProfileIdentity({profile,scope,onBusy,onSeed}:{profile:Profile;s
       if(interrupted){setRecord(interrupted);setMode("reset");setResult(null);setAck(false);setUnknown(false)}
     }
   };
-  useEffect(()=>{alive.current=true;if(canEdit)void run(load);return()=>{alive.current=false}},[profile.id,profile.origin,scope]);
+  useEffect(()=>{alive.current=true;if(canEdit||canReset)void run(load);return()=>{alive.current=false}},[profile.id,profile.origin,scope]);
   const prepare=()=>run(async()=>{
     const requestId=crypto.randomUUID();persist(requestId,"prepare");setPending(true);setUnknown(true);setChecked(false);
     const next=await api.prepareIdentity(profile.id,profile.origin,{request_id:requestId,mode,copy:mode==="copy"?copy:null});
@@ -70,7 +70,7 @@ export function ProfileIdentity({profile,scope,onBusy,onSeed}:{profile:Profile;s
   return <section className="identityPanel" ref={panel} tabIndex={-1} aria-labelledby="identity-title" aria-busy={busy}>
     <h3 id="identity-title">{t("identity.title")}</h3>
     <p className="hint">{t("identity.hint")}</p>
-    {!canEdit?<p role="status">{t("identity.noPermission")}</p>:<>
+    {!canEdit&&!canReset?<p role="status">{t("identity.noPermission")}</p>:<>
       {gecko&&mode!=="reset"&&<p className="warn" role="status">{t("identity.engineUnsupported")}</p>}
       {profile.running&&<p className="warn" role="status">{t("identity.running")}</p>}
       {error&&<p role="alert" className="error">{error}</p>}
@@ -85,14 +85,14 @@ export function ProfileIdentity({profile,scope,onBusy,onSeed}:{profile:Profile;s
         <legend>{t("identity.choose")}</legend>
         <label className="check"><input type="radio" name="identity-mode" checked={mode==="copy"} disabled={!canCopy} onChange={()=>setMode("copy")} />{t("identity.copy")}</label>
         <p className="hint">{t("identity.copyData")}</p>
-        <label className="check"><input type="radio" name="identity-mode" checked={mode==="replace"} disabled={gecko} onChange={()=>setMode("replace")} />{t("identity.replace")}</label>
+        <label className="check"><input type="radio" name="identity-mode" checked={mode==="replace"} disabled={gecko||!canEdit} onChange={()=>setMode("replace")} />{t("identity.replace")}</label>
         {canReset&&<label className="check"><input type="radio" name="identity-mode" checked={mode==="reset"} onChange={()=>setMode("reset")} />{t("identity.reset")}</label>}
         {mode==="copy"?<div className="identityOptions">
           <label htmlFor="identity-name">{t("pd.name")}<input id="identity-name" maxLength={160} value={copy.name} onChange={e=>setCopy({...copy,name:e.target.value})}/></label>
           {(["proxy","locale","start_urls","annotations"] as const).map(option=><label className="check" key={option}><input type="checkbox" checked={copy[option]} onChange={e=>setCopy({...copy,[option]:e.target.checked})}/>{t(`identity.option.${option}`)}</label>)}
           <p className="hint">{t("identity.copyScope")}</p>
         </div>:<p className="warn">{t(mode==="reset"?"identity.resetRisk":"identity.risk")}</p>}
-        <button disabled={mode==="copy"&&(!canCopy||!copy.name.trim())} onClick={()=>void prepare()}>{t("identity.preview")}</button>
+        <button disabled={mode==="copy"?(!canCopy||!copy.name.trim()):mode==="reset"?!canReset:!canEdit||gecko} onClick={()=>void prepare()}>{t("identity.preview")}</button>
       </fieldset>}
       {record&&!result&&!restore&&<>
         <h4>{t("identity.review")}</h4><p className="hint">{t("identity.savedOnly")}</p>
@@ -113,7 +113,7 @@ export function ProfileIdentity({profile,scope,onBusy,onSeed}:{profile:Profile;s
         <label className="check"><input type="checkbox" checked={ack} disabled={busy||unknown} onChange={e=>setAck(e.target.checked)}/>{t("identity.confirmRestore")}</label>
         <button className="danger" disabled={busy||unknown||!ack||profile.running} onClick={()=>void apply()}>{t("identity.restore")}</button><button className="ghost" disabled={busy||unknown} onClick={back}>{t("ui.cancel")}</button>
       </div>}
-      {!record&&!restore&&!unknown&&recovery.length>0&&<details><summary>{t("identity.recovery",{n:recovery.length})}</summary><p className="hint">{t("identity.retention")}</p>
+      {canEdit&&!record&&!restore&&!unknown&&recovery.length>0&&<details><summary>{t("identity.recovery",{n:recovery.length})}</summary><p className="hint">{t("identity.retention")}</p>
         {recovery.map(item=><div className="identityRecovery" key={item.plan.operation_id}><span>{new Date(item.plan.created_at*1000).toLocaleString()}</span>
           <button disabled={busy||profile.running||status?.version!==item.result?.version} title={status?.version!==item.result?.version?t("identity.changed"):undefined} onClick={()=>{setRestore(item);setAck(false);setResult(null)}}>{t("identity.restore")}</button></div>)}
       </details>}

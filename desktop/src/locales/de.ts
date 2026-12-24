@@ -1241,6 +1241,7 @@ export const de: Record<Key, string> = {
   "perm.read_site_activity": "Besuchte Websites und Cookie-Metadaten anzeigen",
   "perm.manage_groups": "Umgebungsgruppen und gemeinsame Reihenfolge verwalten",
   "perm.manage_site_data": "Websitedaten importieren, bearbeiten und löschen",
+  "perm.reset_profile": "Browserdaten und Identität dauerhaft zurücksetzen",
   "ck.working": "Wird bearbeitet …",
   "ck.defaultScope": "Nur der Standard-Benutzerkontext wurde gelesen. Der Export ist unvollständig; Einträge mit ungeklärter Quellpartition dürfen nicht direkt importiert werden.",
   "cm.manage": "Cookie-Verwaltung",

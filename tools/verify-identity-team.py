@@ -3,13 +3,17 @@
 """Identity protocol observations, inside the existing disposable team fixture."""
 
 import concurrent.futures
+import contextlib
 import hashlib
+import json
+import os
 from pathlib import Path
+import runpy
 import time
 import uuid
 
 
-def verify(api, owner, member, stranger, proxy, inspect, home):
+def verify(api, owner, member, stranger, proxy, inspect, home, *, args=None, base=None):
     token = owner["token"]
     member_token = member["token"]
     project = api("POST", "/v1/projects", token, dict(name="Identity fixture"))["id"]
@@ -579,6 +583,8 @@ def verify(api, owner, member, stranger, proxy, inspect, home):
         flush=True,
     )
     print("IDENTITY_TEAM_RESET_ISOLATION: PASS (real erase failure; competing preview unchanged; advisory lock through bundle read; session/permission revoke preserves bytes; eight resumed requests one receipt; mismatched replay rejected; new generation survives late replay)", flush=True)
+    if args and args.agent:
+        _verify_reset_agents(api, owner, member, project, proxy, inspect, home, base, args)
     api("DELETE", f"/v1/projects/{project}", token)
     api("DELETE", f"/v1/org/domain-lists/{domain_list}", token)
     print("IDENTITY_TEAM_WAIT_AUTHORITY: PASS (actual HTTP/PG; identity/profile/operation/audit waits; session and fingerprint/create revocation; status/replays; zero denied mutations)", flush=True)
@@ -587,3 +593,198 @@ def verify(api, owner, member, stranger, proxy, inspect, home):
         "IDENTITY_TEAM: PASS (actual PG/RLS; read-only preview; actor/tenant isolation; narrow fingerprint/create rights; revoke; 8-way one receipt; restore replay; clean copy; real launch lock)",
         flush=True,
     )
+
+
+def _verify_reset_agents(api, owner, member, project, proxy, inspect, home, base, args):
+    """Exercise the epoch fence through actual team launches and encrypted bundles."""
+    helper = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))
+    token = owner["token"]
+    realm = home / "ra"
+    realm.mkdir()
+    agents = []
+    active = {}
+    engines = [("CHROMIUM", {})]
+    if args.gecko_root:
+        version = json.loads((args.gecko_root / "manifest.json").read_text(encoding="utf-8"))["version"]
+        engines.append(("FIREFOX", dict(core_version=version)))
+    launch_rights=["view", "launch", "export_cookies", "manage_site_data", "reveal_secrets"]
+    def member_rights(rights):
+        api("POST", f"/v1/projects/{project}/grants", token, dict(
+            user_id=member["user_id"], permissions=rights, expires_at=None
+        ))
+    member_rights(launch_rights)
+    with contextlib.ExitStack() as stack:
+        if os.name != "nt":
+            assert os.environ.get("FURY_TEAM_PRIVATE_BUS") == "1", "Use the existing owned private bus, never the host keyring"
+            linux = runpy.run_path(str(Path(__file__).with_name("verify-linux.py")))
+            keyring_log = (realm / "keyring.log").open("wb")
+            stack.callback(keyring_log.close)
+            keyring = linux["start_secret_service"](keyring_log)
+            stack.callback(linux["stop_secret_service"], keyring)
+        origin = stack.enter_context(helper["serve"](helper["origin"]("203.0.113.42")))
+        exit_proxy = stack.enter_context(helper["serve"](helper["proxy"](
+            "exit-user", "exit-secret", {"check.invalid:80": origin.server_address}
+        )))
+        address = "127.0.0.1:" + str(exit_proxy.server_address[1])
+        front = stack.enter_context(helper["serve"](helper["proxy"](
+            "fixture-user", "fixture-secret", {address: exit_proxy.server_address}
+        )))
+        api("PATCH", f"/v1/proxies/{proxy}", token, dict(
+            name="Epoch fixture exit", kind="http", host="127.0.0.1", port=exit_proxy.server_address[1]
+        ))
+        unrelated = str(uuid.uuid4())
+        for index in range(2):
+            local = realm / str(index)
+            local.mkdir()
+            if args.gecko_root:
+                stack.enter_context(helper["fixture_core"](local, args.gecko_root))
+            agent = helper["Agent"](args.agent.resolve(), args.core.resolve(), local)
+            agents.append(agent)
+            stack.callback(agent.stop)
+            agent.start()
+            agent.call("network.front_proxy.set", dict(
+                enabled=True, kind="http", host="127.0.0.1", port=front.server_address[1],
+                username="fixture-user", password="fixture-secret"
+            ))
+
+        def launch(agent, actor, profile, overrides, epoch):
+            held = api("POST", f"/v1/profiles/{profile}/lock", actor, dict(
+                machine_id=str(uuid.uuid4()), machine_name="Epoch fixture", force=False, data_epoch_supported=True
+            ))
+            spec = held["spec"]
+            inline = dict(
+                id=profile, project_id=None, name=spec["name"], notes="", tags=[], status="",
+                persona_id=spec["persona_id"], fp_seed=int(spec["fp_seed"], 16), proxy_id=proxy,
+                proxy=dict(id=proxy, name="Epoch fixture exit", kind="http", host="127.0.0.1",
+                           port=exit_proxy.server_address[1], username="exit-user", password="exit-secret",
+                           last_country=None, last_ip=None, last_timezone=None, last_location=None,
+                           rotate_url=None, checker_url=None),
+                timezone="Etc/UTC", languages=["en-US"], overrides=overrides, start_urls=[],
+                allow_no_proxy=False, last_opened_at=None
+            )
+            try:
+                assert spec["data_epoch"] == epoch, "Every launch uses the current server epoch"
+                assert not any(held["restrictions"].values()), "Epoch fixture explicitly qualifies unrestricted launches; Gecko gates stay intact"
+                opened = agent.call("profile.launch", dict(
+                    id=profile, profile=inline, server=dict(url=base, token=actor),
+                    lock_token=held["lock_token"], profile_key="01" * 32,
+                    key_generation=spec.get("key_generation"), data_epoch=spec["data_epoch"],
+                    has_pending_cookies=held.get("has_pending_cookies", False), headless=True, cdp=True
+                ))
+            except BaseException:
+                api("POST", f"/v1/profiles/{profile}/unlock", actor, dict(lock_token=held["lock_token"]))
+                raise
+            active[agent] = (actor, profile, held["lock_token"])
+            assert opened.get("ws_endpoint"), "Actual team core must expose its requested automation endpoint"
+            assert opened["engine"] == ("gecko" if overrides else "chromium"), "Actual core matches the qualified engine"
+            assert (agent.home / "profiles" / profile).with_suffix(".epoch").read_text().strip() == str(epoch)
+
+        def close(agent):
+            _, profile, _ = active[agent]
+            closed = agent.call("profile.stop", dict(id=profile))
+            assert closed["forced"] is False and closed["uploaded_version"] >= 1, "Normal stop uploads the actual encrypted bundle"
+            del active[agent]
+            assert inspect(f"SELECT count(*) FROM profile_locks WHERE profile_id='{profile}';") == "0"
+            return closed["uploaded_version"]
+
+        def cookies(agent, actor, profile):
+            return agent.call("profile.cookies.export", dict(id=profile, server=dict(url=base, token=actor)))["cookies"]
+
+        def contains(agent, actor, profile, value):
+            return any(c["name"] == "epoch_cookie" and c["value"] == value for c in cookies(agent, actor, profile))
+
+        try:
+            first, second = agents
+            for engine, overrides in engines:
+                profile = api("POST", f"/v1/projects/{project}/profiles", token, dict(
+                    name="Epoch " + engine, persona_id="win11-rtx4060-1920x1080", fp_seed="0123456789abcdef",
+                    timezone="Etc/UTC", languages=["en-US"], proxy_id=proxy, overrides=overrides
+                ))["id"]
+                identity = f"/v1/profiles/{profile}/identity"
+                source = first.home / "profiles" / profile
+                source.mkdir(parents=True)
+                old = source / "epoch-zero-session"
+                old.write_bytes(b"existing data predates the epoch marker")
+                launch(first, token, profile, overrides, 0)
+                assert old.is_file(), "First epoch zero preserves existing local browser data"
+                cookie = dict(name="epoch_cookie", value="before-reset", domain="check.invalid", path="/",
+                              expires=int(time.time()) + 3600, httpOnly=True, secure=False, sameSite="Lax")
+                assert first.call("profile.cookies.import", dict(
+                    id=profile, cookies=[cookie], server=dict(url=base, token=token)
+                ))["imported"] == 1
+                assert close(first) == 1
+                bundle = home / "bundles" / profile / "1.bundle"
+                assert bundle.is_file()
+                launch(second, member["token"], profile, overrides, 0)
+                assert contains(second, member["token"], profile, "before-reset"), "Second Agent decrypts the real initial bundle"
+                close(second)
+                recovery = {}
+                for agent in agents:
+                    other = agent.home / "profiles" / unrelated
+                    other.mkdir(parents=True, exist_ok=True)
+                    (other / "retained").write_bytes(b"independent profile remains")
+                    roots = []
+                    parent = agent.home / "core-recovery"
+                    parent.mkdir(exist_ok=True)
+                    for suffix in ("json", "json.tmp", "previous", "incoming", "restoring"):
+                        root = parent / f"{profile}.{suffix}"
+                        if suffix in ("json", "json.tmp"):
+                            root.write_bytes(b"obsolete recovery metadata")
+                        else:
+                            root.mkdir()
+                            (root / "old-session").write_bytes(b"obsolete recovered data")
+                        roots.append(root)
+                    local = agent.home / "profiles" / profile
+                    marker = local.with_suffix(".unsynced.json")
+                    marker.write_text(json.dumps(dict(base_version=999, since="2026-12-24T00:00:00Z")), encoding="utf-8")
+                    local.with_suffix(".version").write_text("999", encoding="utf-8")
+                    recovery[agent] = [*roots, marker, local / "epoch-zero-session"]
+                member_rights(["view", "reset_profile"])
+                status, denied=api("POST",identity,member["token"],dict(action="prepare",request=dict(
+                    request_id=str(uuid.uuid4()),mode="replace",copy=None
+                )),expected=(403,))
+                assert status==403 and denied.get("missing_permission")=="edit_fingerprint", "Reset never grants fingerprint editing"
+                plan = api("POST", identity, member["token"], dict(action="prepare", request=dict(
+                    request_id=str(uuid.uuid4()), mode="reset", copy=None
+                )))
+                command = dict(operation_id=plan["plan"]["operation_id"], expected_version=plan["plan"]["expected_version"],
+                               data_version=plan["reset"]["version"], ack=True, erase_data=True)
+                receipt = api("POST", identity, member["token"], dict(action="reset", request=command))
+                assert receipt["state"] == "applied" and not bundle.exists()
+                assert inspect(f"SELECT data_epoch::text||':'||current_version::text FROM profiles WHERE id='{profile}';") == "1:0"
+                member_rights(launch_rights)
+                launch(first, token, profile, overrides, 1)
+                assert not any(path.exists() for path in recovery[first]), "New epoch erases the complete old local/recovery state"
+                assert not contains(first, token, profile, "before-reset")
+                assert first.call("profile.cookies.import", dict(
+                    id=profile, cookies=[{**cookie, "value": "after-reset"}], server=dict(url=base, token=token)
+                ))["imported"] == 1
+                assert close(first) == 1
+                encrypted = hashlib.sha256(bundle.read_bytes()).digest()
+                member_rights(["view", "reset_profile"])
+                assert api("POST", identity, member["token"], dict(action="reset", request=command)) == receipt
+                member_rights(launch_rights)
+                assert hashlib.sha256(bundle.read_bytes()).digest() == encrypted, "Old receipt preserves the actual next-epoch Agent upload"
+                assert inspect(f"SELECT data_epoch::text||':'||current_version::text FROM profiles WHERE id='{profile}';") == "1:1"
+                launch(second, member["token"], profile, overrides, 1)
+                assert not any(path.exists() for path in recovery[second]), "Offline second Agent clears its stale recovery before pulling"
+                assert not contains(second, member["token"], profile, "before-reset")
+                assert contains(second, member["token"], profile, "after-reset"), "New generation transfers through the actual encrypted bundle"
+                fresh = second.home / "profiles" / profile / "same-epoch-session"
+                fresh.write_bytes(b"current generation remains")
+                close(second)
+                launch(second, member["token"], profile, overrides, 1)
+                assert fresh.read_bytes() == b"current generation remains", "Same-epoch launch never resets fresh data"
+                assert contains(second, member["token"], profile, "after-reset")
+                close(second)
+                for agent in agents:
+                    assert (agent.home / "profiles" / unrelated / "retained").read_bytes() == b"independent profile remains"
+                    assert not agent.call("profiles.list"), "Team data never becomes local profile inventory"
+                    assert profile not in agent.call("status")["running"]
+                print(f"IDENTITY_TEAM_RESET_AGENTS_{engine}: PASS (two real headless Agents/cores; epoch0 preservation; encrypted Cookie upload/pull; reset erases both local/recovery/unsynced trees; old replay preserves next-epoch real upload; same-epoch data and independent profile retained; normal stop and lease release)", flush=True)
+        finally:
+            for agent, (actor, profile, lease) in list(active.items()):
+                with contextlib.suppress(Exception):
+                    agent.call("profile.stop", dict(id=profile))
+                with contextlib.suppress(Exception):
+                    api("POST", f"/v1/profiles/{profile}/unlock", actor, dict(lock_token=lease))

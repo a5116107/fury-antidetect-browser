@@ -153,6 +153,8 @@ pub fn epoch(profile_id: &str) -> anyhow::Result<Option<i64>> {
 }
 
 pub fn record_epoch(profile_id: &str, value: i64) -> anyhow::Result<()> {
+    // A first team launch records its epoch before any browser tree exists.
+    std::fs::create_dir_all(crate::paths::data_dir().join("profiles"))?;
     std::fs::write(epoch_path(profile_id), value.to_string())?;
     Ok(())
 }

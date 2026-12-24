@@ -1110,7 +1110,7 @@ def run(args):
                         native_health(args,home,base)
                     return
                 if args.identity_only:
-                    runpy.run_path(str(Path(__file__).with_name('verify-identity-team.py')))['verify'](api,owner,member,stranger,proxy,sql,home)
+                    runpy.run_path(str(Path(__file__).with_name('verify-identity-team.py')))['verify'](api,owner,member,stranger,proxy,sql,home,args=args,base=base)
                     if args.desktop:
                         native_health(args,home,base)
                     return
@@ -1267,7 +1267,7 @@ def run(args):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--server',type=Path,required=True)
-    p.add_argument('--identity-only',action='store_true')
+    p.add_argument('--identity-only',action='store_true',help='Identity HTTP checks; with --agent/--core also qualify real headless team epoch handoff')
     p.add_argument('--pending-only',action='store_true')
     p.add_argument('--cookie-lifecycle',action='store_true')
     p.add_argument('--launch-restrictions-only',action='store_true')
@@ -1288,6 +1288,10 @@ if __name__=='__main__':
     modes.add_argument('--handoff',action='store_true')
     modes.add_argument('--proxy-source',action='store_true')
     args=p.parse_args()
+    if args.identity_only and bool(args.agent) != bool(args.core):
+        p.error('--identity-only requires both --agent and --core for runtime checks')
+    if args.identity_only and args.gecko_root and not args.agent:
+        p.error('--identity-only --gecko-root requires --agent and --core')
     if args.credential_tabs_only and (not args.gecko_team_only or args.gecko_headed):
         p.error('--credential-tabs-only requires --gecko-team-only without foreground/native modes')
     if args.credential_fill_consumer and (not args.gecko_team_only or args.gecko_headed or args.credential_tabs_only):
@@ -1320,11 +1324,12 @@ if __name__=='__main__':
         p.error('Native modes require --desktop')
     if args.cookie_pending_native and not args.handoff:
         p.error('--cookie-pending-native requires --handoff and its two actual clients')
-    if args.credential_fill_consumer and os.name != 'nt' and os.environ.get('FURY_TEAM_FILL_PRIVATE_BUS') != '1':
+    needs_private_bus=args.credential_fill_consumer or (args.identity_only and args.agent)
+    if needs_private_bus and os.name != 'nt' and os.environ.get('FURY_TEAM_PRIVATE_BUS') != '1':
         linux=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))
         with linux['helpers']['fixture_home']('fury-team-autofill-dbus-') as directory:
             home=Path(directory)
-            env=dict(os.environ,FURY_TEAM_FILL_PRIVATE_BUS='1')
+            env=dict(os.environ,FURY_TEAM_PRIVATE_BUS='1')
             for name,value in dict(HOME='user',XDG_DATA_HOME='data',XDG_CONFIG_HOME='config',
                     XDG_CACHE_HOME='cache',XDG_RUNTIME_DIR='runtime',TMPDIR='tmp').items():
                 path=home/value

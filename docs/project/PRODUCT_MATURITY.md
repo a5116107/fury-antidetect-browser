@@ -2848,6 +2848,58 @@ Linux为`2633b5049ef0678a97a4746ccdd40af5928ce973868d29c2143bdd69e2917551`。
 本轮无新增迁移、依赖、接口、UI或生产测试钩子；服务／tmpfs数据库随验收回收，
 原Docker／WSL、真实数据、安装版与受保护历史对象保持，AG05仍partial。
 
+接续同一代际合同补实际 Agent 链路：沿原 `--identity-only` 验证器，在明确传入
+现有 Agent／Chromium／可选 Gecko 后，创建两份隔离 home，全部无窗口启动。
+验收首次 epoch0 保留已有数据、真实 Cookie 加密上传／另一 Agent 拉取、服务端
+独立重置后两机旧数据／恢复目录／unsynced 清除、epoch1 新 bundle 在旧路径复用
+后仍不被旧回执删除，以及同代再次启动保留新数据。正常停止、当前租约／版本、
+无本地团队库存及独立环境保留均检查；借用核心、临时根／进程在 finally 回收。
+这补充运行层证据，不替代原生确认、Firefox 确定性替换或正式服务部署验收。
+首次真实 Windows 运行在第二台全新 Agent 启动时出现路径不存在；新增空 home
+回归同样失败（0过／1败）。根因为 record_epoch 在浏览器创建前写标记却未建立
+profiles 父目录；修复点限于该标记写入器，不改变 epoch0 保留或新代清空语义。
+Linux 后台验收的代理凭据依赖本地 vault，须沿原团队凭据验证器的私有 D-Bus／
+Secret Service 生命周期运行；缺少该条件时保留拒绝，不降级明文或使用宿主密钥环。
+接续入口核对发现权限编辑 ALL_PERMS 未列 reset_profile，且仅重置权成员的环境行／
+编辑器未导向身份页。原位补入现有权限选择及身份入口，只开放 Advanced 身份面板，
+不增加默认成员权限、不开放环境保存或凭据；15个现有语言字典均补齐独立权限文案。
+这是权限行为／文案修复，不新增布局、组件、样式或新的敏感权限。
+
+本子项双平台实测完成：Windows／Linux均运行真实HTTP／PostgreSQL、两份Agent
+和Chromium＋Camoufox159，输出`IDENTITY_TEAM_RESET_AGENTS_CHROMIUM: PASS`、
+`IDENTITY_TEAM_RESET_AGENTS_FIREFOX: PASS`及最终`IDENTITY_TEAM: PASS`，均退出0。
+仅授予`view + reset_profile`的成员成功预览／重置／重放自己的回执，而替换请求
+明确403并指出缺少`edit_fingerprint`；浏览器交接阶段另行显式授予启动／导出／
+站点数据／凭据权限。旧回执实际保留新代Agent加密上传的`1.bundle`及元数据；
+两机新代清空、同代保留、独立环境保留与正常租约释放均通过。
+
+Agent完整回归Windows 775通过／0失败／2个原ignored；Linux 786通过／0失败／
+2个原ignored，两端all-target严格Clippy与build通过。Server源码未变，复用前述
+真实PG83/83及严格检查；最新构建另外经过上述实际运行。fixture清理套件两端
+各93项，Windows 74过／19平台skip、Linux 73过／20平台skip，均无失败。
+TypeScript／Vite生产构建通过（入口`index-tUYwFfk-.js`，原大包提示保留）；
+`node tools/test-profile-permissions.mjs <qualified-chromium>`通过中英实际React
+DOM、默认权限排除、仅重置权入口／禁用Save和其他页签／已存角色文案，以及
+原位ProfileIdentity的reset默认、copy／replace禁用、独立未勾选确认、键盘确认
+和准确reset DTO；该交互API明确为合成夹具，不冒充已认证原生UI或服务端验收。
+本轮未重建或替换已安装Desktop；Ruff E9/F、Python AST、Node语法及diff检查通过。
+
+Windows／Linux Agent SHA-256分别为
+`ad86ea23b7eeecb315ed6c740d3720e7a66ee52d0a72691962bceb13f8aef095`／
+`8574ea13d2f3a922012b19a8debeb6e8bdb9d178febe3801dbc3d82d65e56a24`；
+本次实际HTTP使用Windows Server
+`b1faefc6e66d22346e3aad3aa5d29d3949530fb7a17b2b34e2c0d33ac087ee2a`／Linux
+`8b8523c573ea0330c4b69c042d1326ef20f6810f7c682990fd30714628246b5f`，
+不与上次隔离回归的Linux构建散列混用。最小红／绿证据留在
+`dist-win/team-reset-agent-*`、`team-reset-permission-ui-*`，源码为交付物，
+现有image／named cache保留复用。Linux消费环境仅安装已有配方声明的cryptography
+并复用私有D-Bus／Secret Service；非root容器放宽自身seccomp，浏览器sandbox
+保持开启，无`--no-sandbox`、宿主sysctl、WSL/Docker重启或产品授权降级。
+实际流程finally回收服务／临时PG／home／浏览器／私有bus与keyring；确认专用
+`41a516c…`仅余init＋sleep后正常stop，已自动移除，原夹具PG也不存在。
+原AG05／EW21的Firefox确定性替换／恢复、组合验收及AG15媒体／原生窗口和正式
+服务部署仍按原合同保留；原57项为30verified／20partial／7pending，不加减父项。
+
 #### 38.7.3 类型化缓存兼容适配合同（2026-12-18）
 
 沿原第6路由接入现有`api_cookie_command`及签名`site_plan/site_apply`，不另建清理器。

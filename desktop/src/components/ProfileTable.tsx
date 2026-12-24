@@ -744,8 +744,8 @@ export function ProfileTable({
                 {onExtensions && canEdit && (
                   <IconButton icon="puzzle" label={t("ext.extensions")} disabled={busy} onClick={() => onExtensions(p)} />
                 )}
-                {onEdit && (canEdit || p.permissions.includes("edit_fingerprint") || (p.origin === "team" && (canLaunch || canReveal))) && (
-                  <IconButton icon="pencil" label={t(canEdit ? "row.edit" : p.permissions.includes("edit_fingerprint") ? "identity.title" : "pd.tabLogins")} disabled={busy} onClick={() => onEdit(p)} />
+                {onEdit && (canEdit || p.permissions.includes("edit_fingerprint") || p.permissions.includes("reset_profile") || (p.origin === "team" && (canLaunch || canReveal))) && (
+                  <IconButton icon="pencil" label={t(canEdit ? "row.edit" : (p.permissions.includes("edit_fingerprint") || p.permissions.includes("reset_profile")) ? "identity.title" : "pd.tabLogins")} disabled={busy} onClick={() => onEdit(p)} />
                 )}
                 {onClone && canEdit && (
                   <IconButton icon="copy" label={t("bp.clone")} disabled={busy} onClick={() => onClone(p)} />

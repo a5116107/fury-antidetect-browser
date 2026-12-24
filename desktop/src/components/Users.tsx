@@ -50,6 +50,7 @@ const ALL_PERMS: Perm[] = [
   "launch",
   "edit_profile",
   "edit_fingerprint",
+  "reset_profile",
   "edit_proxy",
   "reveal_secrets",
   "export_cookies",

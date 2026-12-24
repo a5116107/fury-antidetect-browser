@@ -202,8 +202,8 @@ export function ProfileDialog({
   const { t, say, resolved } = useI18n();
   // The interface language, for naming languages in it.
   const lang = document.documentElement.lang || "en";
-  const identityOnly=editing?.origin==="team"&&!editing.permissions.includes("edit_profile")&&editing.permissions.includes("edit_fingerprint");
-  const loginsOnly=editing?.origin==="team"&&!editing.permissions.includes("edit_profile")&&!editing.permissions.includes("edit_fingerprint");
+  const identityOnly=editing?.origin==="team"&&!editing.permissions.includes("edit_profile")&&(editing.permissions.includes("edit_fingerprint")||editing.permissions.includes("reset_profile"));
+  const loginsOnly=editing?.origin==="team"&&!editing.permissions.includes("edit_profile")&&!identityOnly;
   const canAccessLogins=editing?.origin==="local"||!!editing&&(editing.permissions.includes("launch")||editing.permissions.includes("reveal_secrets"));
   const [tab, setTab] = useState<Tab>(identityOnly ? "Advanced" : loginsOnly ? "Logins" : initialTab ?? "General");
   const [where, setWhere] = useState<"local" | "team">(origin);

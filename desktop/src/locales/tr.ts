@@ -1241,6 +1241,7 @@ export const tr: Record<Key, string> = {
   "perm.read_site_activity": "Ziyaret edilen siteleri ve çerez meta verilerini görüntüle",
   "perm.manage_groups": "Ortam gruplarını ve paylaşılan sıralamayı yönet",
   "perm.manage_site_data": "Site verilerini içe aktar, düzenle ve temizle",
+  "perm.reset_profile": "Tarayıcı verilerini ve kimliği kalıcı olarak sıfırla",
   "ck.working": "Çalışıyor…",
   "ck.defaultScope": "Yalnızca varsayılan kullanıcı bağlamı okundu. Dışa aktarım eksiktir; kaynak bölümü belirsiz kayıtlar doğrudan içe aktarılmamalıdır.",
   "cm.manage": "Cookie yönetimi",

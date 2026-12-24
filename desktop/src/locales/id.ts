@@ -1241,6 +1241,7 @@ export const id: Record<Key, string> = {
   "perm.read_site_activity": "Lihat situs yang dikunjungi dan metadata Cookie",
   "perm.manage_groups": "Kelola grup lingkungan dan urutan bersama",
   "perm.manage_site_data": "Impor, edit, dan hapus data situs",
+  "perm.reset_profile": "Reset permanen data browser dan identitas",
   "ck.working": "Memproses…",
   "ck.defaultScope": "Hanya konteks pengguna bawaan yang dibaca. Ekspor belum lengkap; entri dengan partisi sumber yang belum pasti tidak boleh langsung diimpor.",
   "cm.manage": "Pengelola Cookie",

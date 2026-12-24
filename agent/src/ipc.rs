@@ -5181,6 +5181,11 @@ mod tests {
         }
         let _restore = RestoreHome(previous);
 
+        let unopened = uuid::Uuid::now_v7().to_string();
+        Agent::reconcile_team_data_epoch(&unopened, 0).unwrap();
+        assert_eq!(crate::unsynced::epoch(&unopened).unwrap(), Some(0));
+        assert!(!paths::profile_dir(&unopened).exists(), "the epoch baseline does not create a browser tree");
+
         let id = uuid::Uuid::now_v7().to_string();
         let profile = paths::profile_dir(&id);
         std::fs::create_dir_all(profile.join("Default")).unwrap();

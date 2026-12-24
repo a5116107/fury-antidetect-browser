@@ -6047,3 +6047,74 @@ Agent/Desktop/UI checks were reused, not rerun or presented as native acceptance
 This closes the erase/replay isolation defect, not AG05's remaining original
 dependencies, AG15's media/native checks or live service deployment. Global
 totals remain 57 = 30 verified / 20 partial / 7 pending.
+
+## 2026-12-24 AG05 fresh-Agent epoch marker and explicit reset-only entry
+
+The real Windows two-Agent run failed on the fresh second home with OS error 3;
+the existing epoch-zero test then reproduced the absent-parent failure. The
+epoch marker is written before browser startup, so `record_epoch` now creates
+only the existing `profiles` parent before writing. The regression asserts that
+an unopened profile gets its baseline marker without a browser tree. Existing
+epoch-zero data preservation and changed-epoch erasure remain unchanged.
+Red evidence: `dist-win/team-reset-agent-windows-red.log` and
+`dist-win/team-reset-agent-windows-unit-red.log`.
+
+Review of the maintained permission path found that the project/custom-role
+picker omitted `reset_profile` and the row/dialog required fingerprint editing
+to enter identity settings. The original picker and entry now admit the explicit
+reset right without changing MEMBER_PERMS. Reset-only members open Advanced;
+ordinary Save, copy/replacement, recovery and unrelated credential access retain
+their distinct rights. All 15 existing language dictionaries have explicit reset
+labels. This replaces permission wiring in place, with no new layout, style,
+dependency or parallel production component.
+
+The existing identity verifier now optionally uses two actual Agents and the
+qualified Chromium/Gecko cores. On Windows and Linux it passed epoch-zero
+preservation, encrypted Cookie upload/pull, reset of both clients' old browser
+and five recovery roots/unsynced state, next-epoch bundle reuse, old receipt
+preservation of that real upload, same-epoch preservation and normal lease
+release. A member with only view/reset_profile successfully prepares, applies
+and replays its reset but receives 403/missing edit_fingerprint for replacement.
+Separate launch/export/site-data/reveal grants are restored only for browser
+handoff phases. Both engines and final IDENTITY_TEAM exited zero on both OSes.
+
+Agent suites passed Windows 775/0 failed/2 existing ignored and Linux
+786/0 failed/2 existing ignored; strict all-target Clippy and build passed on
+both. Unchanged Server code reuses the 83/83 real-PG suites and strict checks;
+the latest binaries additionally passed this actual HTTP matrix. Cleanup suites
+ran 93 tests per OS: Windows 74 passed/19 platform skips, Linux 73/20, no failures.
+TypeScript/Vite production build passed, retaining its existing chunk-size
+warning. The new headless React regression passed English/Chinese permission
+DOM and the maintained ProfileIdentity's reset default, disabled copy/replace,
+independent unchecked consent, keyboard confirmation and exact reset DTO. Its
+interactive API is explicitly synthetic, not native or authenticated-service
+evidence; the installed Desktop was neither rebuilt nor replaced for this slice.
+Ruff E9/F, Python AST, Node syntax and diff checks passed. Evidence is retained
+under `dist-win/team-reset-agent-*` and `dist-win/team-reset-permission-ui-*`.
+
+Linux proxy credentials used the existing private D-Bus/Secret Service lifecycle
+instead of the host keyring. The shared wrapper marker is FURY_TEAM_PRIVATE_BUS;
+no old marker callers remain. The reused image lacked the cryptography package
+already declared by its recipe, so it was installed only in disposable consumers.
+The qualified consumer ran nonroot with container-local seccomp=unconfined and
+browser sandbox enabled; no --no-sandbox, host sysctl, WSL/Docker restart or
+weaker product permission gate was used. Earlier environment failures remain
+evidence rather than being counted as passing checks.
+
+Finalizers reclaimed services, tmpfs PG, temporary homes, browser children and
+private bus/keyring. The exact owned consumer 41a516c was identity checked and
+had only init/sleep before normal stop; --rm removal and absent fixture PG were
+confirmed. Its image and named cache are reusable cache, logs are minimal
+evidence, changed sources/docs are deliverables. Protected historical roots,
+real profiles, installed apps, releases and rollback data remain intact.
+
+Current Windows/Linux Agent SHA-256:
+`ad86ea23b7eeecb315ed6c740d3720e7a66ee52d0a72691962bceb13f8aef095` /
+`8574ea13d2f3a922012b19a8debeb6e8bdb9d178febe3801dbc3d82d65e56a24`.
+Actual HTTP Windows/Linux Server SHA-256:
+`b1faefc6e66d22346e3aad3aa5d29d3949530fb7a17b2b34e2c0d33ac087ee2a` /
+`8b8523c573ea0330c4b69c042d1326ef20f6810f7c682990fd30714628246b5f`.
+The prior isolation-only Linux hash remains attached to its older receipt.
+This closes this epoch/permission slice, not original AG05/EW21 Firefox identity
+replacement/restoration, combined acceptance, AG15 media/native observations or
+live service deployment. Totals stay 57 = 30 verified / 20 partial / 7 pending.
