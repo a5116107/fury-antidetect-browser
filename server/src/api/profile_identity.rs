@@ -3,8 +3,9 @@
 use super::*;
 use fury_shared::{
     persona::seed,
-    profile_identity::{self as identity, Confirm, Mode, Prepare, Receipt, Record, Snapshot},
+    profile_identity::{self as identity, Confirm, Mode, Prepare, Receipt, Record, ResetConfirm, ResetData, ResetPhase, Snapshot},
 };
+use sha2::{Digest, Sha256};
 use sqlx::types::Json as SqlJson;
 
 pub(super) fn routes() -> Router<Arc<AppState>> {
@@ -25,6 +26,7 @@ enum Change {
     Prepare(Prepare),
     Commit(Confirm),
     Restore(Confirm),
+    Reset(ResetConfirm),
 }
 
 fn input(code: &'static str) -> ApiError {
@@ -35,12 +37,11 @@ fn input(code: &'static str) -> ApiError {
     }
 }
 
-async fn authority(
+async fn view_authority(
     conn: &mut sqlx::PgConnection,
     caller: &auth::Caller,
     headers: &axum::http::HeaderMap,
     id: Uuid,
-    copying: bool,
 ) -> ApiResult<()> {
     auth::require_live_session(conn, caller, headers).await?;
     let permissions = rbac_guard::permissions_for_profile(conn, caller.user_id, id).await?;
@@ -57,13 +58,80 @@ async fn authority(
     if !own {
         return Err(ApiError::NotFound);
     }
-    if !permissions.has(Perm::EditFingerprint) {
+    Ok(())
+}
+
+async fn authority(
+    conn: &mut sqlx::PgConnection,
+    caller: &auth::Caller,
+    headers: &axum::http::HeaderMap,
+    id: Uuid,
+    copying: bool,
+    resetting: bool,
+) -> ApiResult<()> {
+    view_authority(conn, caller, headers, id).await?;
+    let permissions = rbac_guard::permissions_for_profile(conn, caller.user_id, id).await?;
+    if resetting {
+        if !permissions.has(Perm::ResetProfile) {
+            return Err(ApiError::Denied(Perm::ResetProfile));
+        }
+    } else if !permissions.has(Perm::EditFingerprint) {
         return Err(ApiError::Denied(Perm::EditFingerprint));
     }
     if copying && !permissions.has(Perm::CreateProfile) {
         return Err(ApiError::Denied(Perm::CreateProfile));
     }
     Ok(())
+}
+
+async fn status_authority(
+    conn: &mut sqlx::PgConnection,
+    caller: &auth::Caller,
+    headers: &axum::http::HeaderMap,
+    id: Uuid,
+) -> ApiResult<()> {
+    view_authority(conn, caller, headers, id).await?;
+    let permissions = rbac_guard::permissions_for_profile(conn, caller.user_id, id).await?;
+    if !permissions.has(Perm::EditFingerprint) && !permissions.has(Perm::ResetProfile) {
+        return Err(ApiError::Denied(Perm::EditFingerprint));
+    }
+    Ok(())
+}
+
+async fn reset_data(
+    conn: &mut sqlx::PgConnection,
+    id: Uuid,
+    owner: &str,
+    phase: ResetPhase,
+) -> ApiResult<ResetData> {
+    let (epoch, current): (i64, i32) = sqlx::query_as(
+        "SELECT data_epoch, current_version FROM profiles WHERE id=$1 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    let (files, bytes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*)::BIGINT, coalesce(sum(size_bytes),0)::BIGINT FROM bundles WHERE profile_id=$1",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM profile_cookie_pending WHERE profile_id=$1 AND state IN ('queued','applying','needs_review'))",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let mut hash = Sha256::new();
+    hash.update(b"fury-team-reset-data-v1\0");
+    hash.update(epoch.to_be_bytes());
+    hash.update(current.to_be_bytes());
+    hash.update(files.to_be_bytes());
+    hash.update(bytes.to_be_bytes());
+    hash.update([pending as u8]);
+    let version = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok(ResetData { version, files: files.max(0) as u64, bytes: bytes.max(0) as u64, pending_cookies: pending, phase, owner: owner.into() })
 }
 
 async fn snapshot(conn: &mut sqlx::PgConnection, id: Uuid) -> ApiResult<Snapshot> {
@@ -116,11 +184,11 @@ async fn status(
 ) -> ApiResult<Json<serde_json::Value>> {
     let caller = db.caller;
     let mut tx = db.begin().await?;
-    authority(&mut tx, &caller, &headers, id, false).await?;
+    status_authority(&mut tx, &caller, &headers, id).await?;
     let current = snapshot(&mut tx, id).await?;
     let rows:Vec<(SqlJson<Record>,)>=sqlx::query_as("SELECT record FROM profile_identity_operations WHERE profile_id=$1 AND actor_id=$2 ORDER BY operation_order DESC,id DESC LIMIT 40")
         .bind(id).bind(caller.user_id).fetch_all(&mut *tx).await?;
-    authority(&mut tx, &caller, &headers, id, false).await?;
+    status_authority(&mut tx, &caller, &headers, id).await?;
     tx.commit().await?;
     Ok(Json(
         json!({"version":current.version(),"seed":current.seed,"records":rows.into_iter().map(|r|r.0.0).collect::<Vec<_>>()}),
@@ -144,16 +212,20 @@ async fn change(
     ) {
         ensure_room_for_profiles(&mut db, &state.limits, 1).await?;
     }
+    if let Change::Reset(request) = change {
+        return apply_team_reset(state, db, id, headers, request).await;
+    }
     let mut tx = db.begin().await?;
-    authority(&mut tx, &caller, &headers, id, false).await?;
+    view_authority(&mut tx, &caller, &headers, id).await?;
     sqlx::query("SELECT profile_identity_lock($1)")
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    super::ensure_profile_ready(&mut tx, id).await?;
     let current = snapshot(&mut tx, id).await?;
     // Both the identity lock and the profile row can outlive the caller's
     // session or grant. No prepared plan or replay bypasses this check.
-    authority(&mut tx, &caller, &headers, id, false).await?;
+    view_authority(&mut tx, &caller, &headers, id).await?;
     let locked: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM profile_locks WHERE profile_id=$1 AND expires_at>now())",
     )
@@ -161,9 +233,6 @@ async fn change(
     .fetch_one(&mut *tx)
     .await?;
     if let Change::Prepare(request) = change {
-        if request.mode == Mode::Reset {
-            return Err(input("identity.localOnly"));
-        }
         if locked {
             return Err(input("identity.running"));
         }
@@ -174,6 +243,7 @@ async fn change(
             &headers,
             id,
             request.mode == Mode::Copy,
+            request.mode == Mode::Reset,
         )
         .await?;
         let existing:Option<(SqlJson<Record>,)>=sqlx::query_as("SELECT record FROM profile_identity_operations WHERE id=$1 AND profile_id=$2 AND actor_id=$3")
@@ -187,7 +257,8 @@ async fn change(
             ));
         }
         let catalogue = org_catalogue(&mut tx, caller.org_id).await?;
-        let value = identity::prepare(
+        let reset_mode = request.mode == Mode::Reset;
+        let mut value = identity::prepare(
             request,
             &id.to_string(),
             current,
@@ -195,6 +266,9 @@ async fn change(
             time::OffsetDateTime::now_utc().unix_timestamp(),
         )
         .map_err(input)?;
+        if reset_mode {
+            value.reset = Some(reset_data(&mut tx, id, &caller.user_id.to_string(), ResetPhase::Prepared).await?);
+        }
         sqlx::query("DELETE FROM profile_identity_operations WHERE profile_id=$1 AND actor_id=$2 AND record->'result'='null'::jsonb AND (record->'plan'->>'expires_at')::bigint<$3")
             .bind(id).bind(caller.user_id).bind(time::OffsetDateTime::now_utc().unix_timestamp()).execute(&mut *tx).await?;
         let order = next_order(&mut tx, id, caller.user_id).await?;
@@ -203,7 +277,7 @@ async fn change(
             .bind(order).bind(SqlJson(&value)).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM profile_identity_operations WHERE profile_id=$1 AND actor_id=$2 AND record->'result'='null'::jsonb AND id NOT IN (SELECT id FROM profile_identity_operations WHERE profile_id=$1 AND actor_id=$2 AND record->'result'='null'::jsonb ORDER BY operation_order DESC,id DESC LIMIT 20)")
             .bind(id).bind(caller.user_id).execute(&mut *tx).await?;
-        authority(&mut tx, &caller, &headers, id, value.plan.mode == Mode::Copy).await?;
+        authority(&mut tx, &caller, &headers, id, value.plan.mode == Mode::Copy, value.plan.mode == Mode::Reset).await?;
         tx.commit().await?;
         return Ok(Json(
             serde_json::to_value(value).map_err(anyhow::Error::from)?,
@@ -221,6 +295,7 @@ async fn change(
         &headers,
         id,
         value.plan.mode == Mode::Copy,
+        value.plan.mode == Mode::Reset,
     )
     .await?;
     if restore {
@@ -342,7 +417,163 @@ async fn change(
     .await?;
     // Record and audit writes can also wait. A revoked request rolls back its
     // complete transaction instead of publishing a seed or recovery receipt.
-    authority(&mut tx, &caller, &headers, id, value.plan.mode == Mode::Copy).await?;
+    authority(&mut tx, &caller, &headers, id, value.plan.mode == Mode::Copy, value.plan.mode == Mode::Reset).await?;
     tx.commit().await?;
     Ok(Json(json!(receipt)))
+}
+
+/// Continue one server-owned team reset. The durable profiles.reset_phase
+/// barrier is set before touching bundle files, so every other member and an
+/// older client sees the same fence even though identity operation rows are
+/// actor-scoped by RLS.
+async fn apply_team_reset(
+    _state: Arc<AppState>,
+    mut db: auth::Db,
+    id: Uuid,
+    headers: axum::http::HeaderMap,
+    request: ResetConfirm,
+) -> ApiResult<Json<serde_json::Value>> {
+    let caller = db.caller;
+    let actor = caller.user_id.to_string();
+    let mut tx = db.begin().await?;
+    view_authority(&mut tx, &caller, &headers, id).await?;
+    sqlx::query("SELECT profile_identity_lock($1)")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let mut value = record(&mut tx, id, caller.user_id, &request.operation_id).await?;
+    authority(&mut tx, &caller, &headers, id, false, true).await?;
+    if let Some(result) = value.result.clone() {
+        tx.commit().await?;
+        return Ok(Json(serde_json::to_value(result).map_err(anyhow::Error::from)?));
+    }
+    if !request.ack || !request.erase_data {
+        return Err(input("identity.resetConfirmationRequired"));
+    }
+    if value.plan.mode != Mode::Reset {
+        return Err(input("identity.invalid"));
+    }
+    let data = value.reset.as_ref().ok_or_else(|| input("identity.invalid"))?;
+    data.require_owner(&actor).map_err(input)?;
+    if request.expected_version != value.plan.expected_version || request.data_version != data.version {
+        return Err(input("identity.changed"));
+    }
+    if data.phase == ResetPhase::Prepared {
+        let locked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM profile_locks WHERE profile_id=$1 AND expires_at>clock_timestamp())",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if locked {
+            return Err(input("identity.running"));
+        }
+        if time::OffsetDateTime::now_utc().unix_timestamp() > value.plan.expires_at {
+            return Err(input("identity.expired"));
+        }
+        let current = snapshot(&mut tx, id).await?;
+        if current.version() != value.plan.expected_version {
+            return Err(input("identity.changed"));
+        }
+        let observed = reset_data(&mut tx, id, &actor, ResetPhase::Prepared).await?;
+        if observed.version != data.version {
+            return Err(input("identity.dataChanged"));
+        }
+        sqlx::query("UPDATE profiles SET reset_phase='erasing' WHERE id=$1 AND reset_phase='ready'")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        value.reset.as_mut().ok_or_else(|| input("identity.invalid"))?.phase = ResetPhase::Erasing;
+        let order = next_order(&mut tx, id, caller.user_id).await?;
+        sqlx::query("UPDATE profile_identity_operations SET record=$1,operation_order=$2 WHERE id=$3 AND actor_id=$4")
+            .bind(SqlJson(&value))
+            .bind(order)
+            .bind(Uuid::parse_str(&value.plan.operation_id).map_err(|_| input("identity.invalid"))?)
+            .bind(caller.user_id)
+            .execute(&mut *tx)
+            .await?;
+    } else if data.phase != ResetPhase::Erasing {
+        return Err(input("identity.resetIncomplete"));
+    }
+    tx.commit().await?;
+
+    let keys: Vec<String> = sqlx::query_scalar("SELECT s3_key FROM bundles WHERE profile_id=$1")
+        .bind(id)
+        .fetch_all(db.as_mut())
+        .await?;
+    let prefix = format!("{id}/");
+    for key in keys {
+        if !key.starts_with(&prefix) || key.contains("..") || key.contains('\\') {
+            return Err(ApiError::Internal(anyhow::anyhow!("invalid bundle key during identity reset")));
+        }
+        let path = super::bundle_root().join(&key);
+        match path.try_exists() {
+            Ok(false) => {}
+            Ok(true) => std::fs::remove_file(path)
+                .map_err(|_| ApiError::Conflict("identity.resetIncomplete".into()))?,
+            Err(_) => return Err(ApiError::Conflict("identity.resetIncomplete".into())),
+        }
+    }
+
+    let mut finish = db.begin().await?;
+    view_authority(&mut finish, &caller, &headers, id).await?;
+    sqlx::query("SELECT profile_identity_lock($1)")
+        .bind(id)
+        .execute(&mut *finish)
+        .await?;
+    let mut value = record(&mut finish, id, caller.user_id, &request.operation_id).await?;
+    authority(&mut finish, &caller, &headers, id, false, true).await?;
+    if let Some(result) = value.result.clone() {
+        finish.commit().await?;
+        return Ok(Json(serde_json::to_value(result).map_err(anyhow::Error::from)?));
+    }
+    let data = value.reset.as_ref().ok_or_else(|| input("identity.invalid"))?;
+    if data.phase != ResetPhase::Erasing {
+        return Err(input("identity.resetIncomplete"));
+    }
+    let next = seed::to_bytes(seed::from_hex(&value.plan.next_seed).ok_or_else(|| input("identity.invalid"))?);
+    sqlx::query("DELETE FROM bundles WHERE profile_id=$1")
+        .bind(id)
+        .execute(&mut *finish)
+        .await?;
+    sqlx::query("DELETE FROM profile_cookie_pending WHERE profile_id=$1")
+        .bind(id)
+        .execute(&mut *finish)
+        .await?;
+    sqlx::query("DELETE FROM profile_locks WHERE profile_id=$1")
+        .bind(id)
+        .execute(&mut *finish)
+        .await?;
+    let next_epoch: i64 = sqlx::query_scalar(
+        "UPDATE profiles SET fp_seed=$1,current_version=0,data_epoch=data_epoch+1,reset_phase='ready' WHERE id=$2 AND deleted_at IS NULL RETURNING data_epoch",
+    )
+        .bind(next.as_slice())
+        .bind(id)
+        .fetch_one(&mut *finish)
+        .await?;
+    let after = snapshot(&mut finish, id).await?;
+    let receipt = Receipt {
+        operation_id: request.operation_id.clone(),
+        profile_id: id.to_string(),
+        target_id: id.to_string(),
+        mode: Mode::Reset,
+        version: after.version(),
+        seed: after.seed.clone(),
+        state: "applied".into(),
+    };
+    value.reset.as_mut().ok_or_else(|| input("identity.invalid"))?.phase = ResetPhase::Applied;
+    value.after = Some(after.clone());
+    value.result = Some(receipt.clone());
+    let order = next_order(&mut finish, id, caller.user_id).await?;
+    sqlx::query("UPDATE profile_identity_operations SET record=$1,operation_order=$2 WHERE id=$3 AND actor_id=$4")
+        .bind(SqlJson(&value))
+        .bind(order)
+        .bind(Uuid::parse_str(&value.plan.operation_id).map_err(|_| input("identity.invalid"))?)
+        .bind(caller.user_id)
+        .execute(&mut *finish)
+        .await?;
+    audit(&mut finish, &caller, "profile.identity.reset", Some(id), json!({"operation_id": value.plan.operation_id, "data_epoch": next_epoch})).await?;
+    authority(&mut finish, &caller, &headers, id, false, true).await?;
+    finish.commit().await?;
+    Ok(Json(serde_json::to_value(receipt).map_err(anyhow::Error::from)?))
 }

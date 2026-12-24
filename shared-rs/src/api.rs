@@ -125,6 +125,10 @@ pub struct LockInfo {
 pub struct AcquireLockRequest {
     pub machine_id: String,
     pub machine_name: String,
+    /// Explicit proof that the caller understands the destructive-reset data
+    /// epoch. Kept optional on the wire at epoch zero for older clients.
+    #[serde(default)]
+    pub data_epoch_supported: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -162,6 +166,10 @@ pub struct LaunchSpec {
     /// Sixteen lowercase hex characters — see `persona::seed` for why this is
     /// pinned rather than left to each side's own integer type.
     pub fp_seed: String,
+    /// Monotonic server-side data generation. A changed value means every
+    /// machine must erase its old browser directory before opening it.
+    #[serde(default)]
+    pub data_epoch: i64,
     /// `None` means "follow the exit" — the profile has `auto_timezone` set and
     /// the agent resolves the zone from the address the proxy actually leaves
     /// through.

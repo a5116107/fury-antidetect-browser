@@ -137,6 +137,26 @@ fn held_path(profile_id: &str) -> PathBuf {
     crate::paths::profile_dir(profile_id).with_extension("version")
 }
 
+fn epoch_path(profile_id: &str) -> PathBuf {
+    crate::paths::profile_dir(profile_id).with_extension("epoch")
+}
+
+/// The last server data generation this machine reconciled before opening the
+/// browser. Missing means this client has never observed the generation.
+pub fn epoch(profile_id: &str) -> anyhow::Result<Option<i64>> {
+    let path = epoch_path(profile_id);
+    match std::fs::read_to_string(path) {
+        Ok(value) => Ok(Some(value.trim().parse().map_err(|_| anyhow::anyhow!("core.sessionRecoveryInvalid"))?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(anyhow::anyhow!("core.sessionRecoveryInvalid")),
+    }
+}
+
+pub fn record_epoch(profile_id: &str, value: i64) -> anyhow::Result<()> {
+    std::fs::write(epoch_path(profile_id), value.to_string())?;
+    Ok(())
+}
+
 /// The server version this machine's copy of the profile is, if it has one.
 pub fn held(profile_id: &str) -> Option<i32> {
     if !crate::paths::profile_dir(profile_id).is_dir() {

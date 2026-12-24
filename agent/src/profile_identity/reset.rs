@@ -128,7 +128,7 @@ impl Store {
         for suffix in ["json", "json.tmp", "previous", "incoming", "restoring"] {
             paths.push(root.join("core-recovery").join(format!("{id}.{suffix}")));
         }
-        for suffix in ["unsynced.json", "version"] {
+        for suffix in ["unsynced.json", "version", "epoch"] {
             paths.push(root.join("profiles").join(format!("{id}.{suffix}")));
         }
         Ok(paths)

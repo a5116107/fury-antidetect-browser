@@ -249,7 +249,8 @@ async fn autofill_fixture(w: &World) -> AutofillFixture {
 
 async fn autofill_lock(w: &World, profile: &str, session: &str, force: bool) -> String {
     let (status, lease) = call(w, &format!("/v1/profiles/{profile}/lock"), Some(session), Some(json!({
-        "machine_id":"autofill-fixture", "machine_name":"fixture", "force":force
+        "machine_id":"autofill-fixture", "machine_name":"fixture", "force":force,
+        "data_epoch_supported":true
     }))).await;
     assert_eq!(status, StatusCode::OK);
     lease["lock_token"].as_str().unwrap().to_string()
@@ -600,6 +601,88 @@ async fn launch_rechecks_authority_and_restrictions_after_database_waits() {
     }).catch_unwind().await;
     w.pool.close().await;
     if let Err(error) = result { std::panic::resume_unwind(error); }
+}
+
+#[tokio::test]
+async fn team_reset_rotates_data_epoch_and_fences_old_uploads() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+    let f = autofill_fixture(&w).await;
+    let path = format!("/v1/profiles/{}/identity", f.profile);
+    let (status, denied) = call(&w, &path, Some(&f.member), Some(json!({
+        "action":"prepare", "request": {"request_id":uuid::Uuid::now_v7().to_string(),"mode":"reset","copy":null}
+    }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(denied["missing_permission"], json!("reset_profile"));
+
+    let mut state = w.pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *state).await.unwrap();
+    let before: (Vec<u8>, i64, i32) = sqlx::query_as(
+        "SELECT fp_seed,data_epoch,current_version FROM profiles WHERE id=$1::uuid",
+    )
+    .bind(&f.profile)
+    .fetch_one(&mut *state)
+    .await
+    .unwrap();
+    state.commit().await.unwrap();
+    let plan = call(&w, &path, Some(&f.owner), Some(json!({
+        "action":"prepare", "request": {"request_id":uuid::Uuid::now_v7().to_string(),"mode":"reset","copy":null}
+    }))).await.1;
+    assert_eq!(plan["plan"]["mode"], "reset");
+    assert_eq!(plan["reset"]["phase"], "prepared");
+    let confirmation = json!({
+        "operation_id":plan["plan"]["operation_id"],
+        "expected_version":plan["plan"]["expected_version"],
+        "data_version":plan["reset"]["version"], "ack":true, "erase_data":true
+    });
+    let held = autofill_lock(&w, &f.profile, &f.owner, true).await;
+    let (status, error) = call(&w, &path, Some(&f.owner), Some(json!({"action":"reset","request":confirmation}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["message"], "identity.running");
+    call(&w, &format!("/v1/profiles/{}/unlock", f.profile), Some(&f.owner), Some(json!({"lock_token":held}))).await;
+
+    let receipt = call(&w, &path, Some(&f.owner), Some(json!({"action":"reset","request":confirmation.clone()}))).await.1;
+    assert_eq!(receipt["mode"], "reset");
+    let replay = call(&w, &path, Some(&f.owner), Some(json!({"action":"reset","request":confirmation}))).await.1;
+    assert_eq!(replay, receipt, "a completed team reset is an idempotent receipt replay");
+    let mut state = w.pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *state).await.unwrap();
+    let after: (Vec<u8>, i64, i32, String) = sqlx::query_as(
+        "SELECT fp_seed,data_epoch,current_version,reset_phase FROM profiles WHERE id=$1::uuid",
+    )
+    .bind(&f.profile)
+    .fetch_one(&mut *state)
+    .await
+    .unwrap();
+    state.commit().await.unwrap();
+    assert_ne!(before.0, after.0);
+    assert_eq!(before.1 + 1, after.1);
+    assert_eq!(after.2, 0);
+    assert_eq!(after.3, "ready");
+
+    let (status, old_client) = call(&w, &format!("/v1/profiles/{}/lock", f.profile), Some(&f.owner), Some(json!({
+        "machine_id":"old-client", "machine_name":"Old client", "force":true
+    }))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(old_client["message"], "identity.resetClientUpgrade");
+    let lock = autofill_lock(&w, &f.profile, &f.owner, true).await;
+    let request = Request::builder()
+        .method("POST")
+        .uri(format!("/v1/profiles/{}/bundle", f.profile))
+        .header("authorization", format!("Bearer {}", f.owner))
+        .header("x-fury-sha256", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        .header("x-fury-wrapped-key", "fixture")
+        .header("x-fury-base-version", "0")
+        .header("x-fury-lock-token", &lock)
+        .body(Body::empty())
+        .unwrap();
+    let response = w.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["message"], "identity.resetClientUpgrade");
+    call(&w, &format!("/v1/profiles/{}/unlock", f.profile), Some(&f.owner), Some(json!({"lock_token":lock}))).await;
+    w.pool.close().await;
 }
 
 #[tokio::test]

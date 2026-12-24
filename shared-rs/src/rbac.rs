@@ -53,10 +53,14 @@ pub enum Perm {
     /// Manage project-local business groups and their shared manual order.
     /// Does not grant access to profiles or permission to move them.
     ManageGroups = 4096,
+    /// Permanently erase a shared profile's browser data and rotate its identity.
+    /// This is separate from site-data editing and is never inferred from an
+    /// older numeric grant.
+    ResetProfile = 8192,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 13] = [
+    pub const ALL: [Perm; 14] = [
         Perm::View,
         Perm::Launch,
         Perm::EditProfile,
@@ -70,6 +74,7 @@ impl Perm {
         Perm::ReadSiteActivity,
         Perm::ManageSiteData,
         Perm::ManageGroups,
+        Perm::ResetProfile,
     ];
 }
 
@@ -102,6 +107,7 @@ impl PermSet {
             Perm::RevealSecrets,
             Perm::ExportCookies,
             Perm::CreateProfile,
+            Perm::ResetProfile,
         ])
     }
 
@@ -215,7 +221,7 @@ mod tests {
         let old_all = PermSet(1023);
         for role in [OrgRole::Manager, OrgRole::Member] {
             let actual = effective(role, Some(old_all));
-            for permission in [Perm::ReadSiteActivity, Perm::ManageSiteData, Perm::ManageGroups] {
+            for permission in [Perm::ReadSiteActivity, Perm::ManageSiteData, Perm::ManageGroups, Perm::ResetProfile] {
                 assert!(!actual.has(permission), "A legacy grant gained {permission:?}");
             }
         }
@@ -223,6 +229,7 @@ mod tests {
         assert_eq!(Perm::ReadSiteActivity as i64, 1024);
         assert_eq!(Perm::ManageSiteData as i64, 2048);
         assert_eq!(Perm::ManageGroups as i64, 4096);
+        assert_eq!(Perm::ResetProfile as i64, 8192);
         assert_eq!(serde_json::to_value(old_all).unwrap(), serde_json::json!(1023));
         for permission in Perm::ALL {
             let encoded = serde_json::to_value(permission).unwrap();

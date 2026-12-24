@@ -1110,7 +1110,7 @@ def run(args):
                         native_health(args,home,base)
                     return
                 if args.identity_only:
-                    runpy.run_path(str(Path(__file__).with_name('verify-identity-team.py')))['verify'](api,owner,member,stranger,proxy,sql)
+                    runpy.run_path(str(Path(__file__).with_name('verify-identity-team.py')))['verify'](api,owner,member,stranger,proxy,sql,home)
                     if args.desktop:
                         native_health(args,home,base)
                     return

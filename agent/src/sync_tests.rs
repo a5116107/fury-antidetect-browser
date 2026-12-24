@@ -131,7 +131,15 @@ async fn round_trip(env: &Env, lock: &str) -> anyhow::Result<()> {
     let base = env.current_version().await;
     let version = env
         .server
-        .push_bundle(&env.profile, &sealed, base, lock, None, None)
+        .push_bundle(crate::sync::BundleUpload {
+            profile_id: &env.profile,
+            sealed: &sealed,
+            base_version: base,
+            lock_token: lock,
+            key_generation: None,
+            data_epoch: 0,
+            action: None,
+        })
         .await?;
     anyhow::ensure!(
         version > base,

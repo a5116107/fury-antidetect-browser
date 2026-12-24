@@ -1,12 +1,12 @@
 # Project state
 <!-- resume:start -->
-Task: AG05 launch wait authority; team reset/AG15 Chromium open.
+Task: AG05 team reset fence closed; remaining AG05/AG15 acceptance.
 Authorization: Continue; push origin/custom/main; preserve Docker/WSL/data.
-Verified: Win/Linux real PG81/81; actual launch+identity HTTP PASS; Clippy/build both OS.
-Result: shared live launch authority; current restrictions/domain policy after waits.
-Evidence: PM§38.7.2.2; dist-win/identity-launch-*; prior identity checks retained.
-Next: AG05 team reset generation/old-client fence; AG15 Chromium/native; STATE gaps.
-Attempt: 1
+Verified: real PG82/82; team reset HTTP PASS; strict Clippy and Desktop build PASS.
+Result: reset_profile, durable erasing barrier, epoch fence and bundle deletion pass.
+Evidence: PM§38.7.2.3; IDENTITY_TEAM_RESET; verify-profile-group-schema --server-tests.
+Next: commit/push task-owned reset change; then resume AG15 Chromium/native acceptance.
+Attempt: 2
 Wait: ext4 mount approval; Windows native UI deferred; Docker/WSL intact.
 Release: Operator grants mount/native window; developer owns remaining code/regressions.
 Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),delete blocked before execution;releases;no retry.UnknownDec6 retained.
@@ -50,9 +50,11 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
   AG01/02 Win/Linux native DevTools/export + same-core regressions pass (§§38.15.17–18);
   0304 one-shot native+OTP fix bothOS PASS(§38.15.19);team fill/wipe/final+AG04 open;4gates stay.
-- AG05 local adapters14/14 verified (§§38.7.2–3);team identity/launch wait-authority PASS(§38.7.2.1–2). Independent reset consent,
-  scope/receipt,failure restart fence;replay revoke/expiry/scope2OS(§38.7.4);EW21 kept.
-  Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.
+- AG05 local adapters14/14 verified (§§38.7.2–3); team identity/launch wait-authority
+  PASS (§38.7.2.1–2). Team reset generation/old-client fence, scope/receipt,
+  bundle deletion, lease barrier and real HTTP/PG 82/82 PASS (§38.7.2.3); local
+  reset and EW21 retained. Typed cache reuses qualified types; full AG05 remains
+  partial until its other original dependencies close.
 - AG09 local tabs/fields/upload/network/console/HAR/client/cancel (§38.19.3) verified; Firefox
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.

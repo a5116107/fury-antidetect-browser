@@ -77,6 +77,16 @@ pub struct Server {
     pub token: String,
 }
 
+pub(crate) struct BundleUpload<'a> {
+    pub profile_id: &'a str,
+    pub sealed: &'a crate::bundle::Sealed,
+    pub base_version: i32,
+    pub lock_token: &'a str,
+    pub key_generation: Option<i32>,
+    pub data_epoch: i64,
+    pub action: Option<fury_shared::api::ProfileDataAction>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum DataAccessError {
     #[error("current profile authority changed")]
@@ -231,21 +241,15 @@ impl Server {
     /// The lock token goes with it. The session says who this is; the lock says
     /// this machine is the one running the browser, and only that machine may
     /// write what the browser produced.
-    pub async fn push_bundle(
-        &self,
-        profile_id: &str,
-        sealed: &crate::bundle::Sealed,
-        base_version: i32,
-        lock_token: &str,
-        key_generation: Option<i32>,
-        action: Option<fury_shared::api::ProfileDataAction>,
-    ) -> anyhow::Result<i32> {
+    pub async fn push_bundle(&self, upload: BundleUpload<'_>) -> anyhow::Result<i32> {
+        let BundleUpload { profile_id, sealed, base_version, lock_token, key_generation, data_epoch, action } = upload;
         let mut req = Self::client()?
             .post(format!("{}/v1/profiles/{profile_id}/bundle", self.url))
             .bearer_auth(&self.token)
             .header("x-fury-sha256", &sealed.sha256)
             .header("x-fury-wrapped-key", &sealed.wrapped_key)
             .header("x-fury-base-version", base_version.to_string())
+            .header("x-fury-data-epoch", data_epoch.to_string())
             .header("x-fury-lock-token", lock_token);
         // Which organisation key the bundle's key came from. A server whose
         // key was replaced while this browser ran refuses the bundle with 409,

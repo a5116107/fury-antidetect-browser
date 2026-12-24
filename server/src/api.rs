@@ -3098,6 +3098,7 @@ async fn edit_profile(
     // lock takeover; row checks alone leave a gap before a new lock is inserted.
     let mut tx = db.begin().await?;
     sqlx::query("SELECT profile_identity_lock($1)").bind(profile_id).execute(&mut *tx).await?;
+    ensure_profile_ready(&mut tx, profile_id).await?;
     let perms = rbac_guard::permissions_for_profile(&mut tx, caller.user_id, profile_id).await?;
     if perms == PermSet::NONE { return Err(ApiError::NotFound); }
     if !perms.has(Perm::EditProfile) { return Err(ApiError::Denied(Perm::EditProfile)); }
@@ -3247,6 +3248,7 @@ async fn profile_data_access(
         .bind(profile_id).bind(caller.user_id).bind(auth::hash_token(&request.lock_token))
         .fetch_one(db.as_mut()).await?;
     if !held { return Err(ApiError::Conflict("the active environment lease changed".into())); }
+    ensure_profile_ready(db.as_mut(), profile_id).await?;
     let extension_context = if matches!(request.action, ProfileDataAction::ExtensionsRead | ProfileDataAction::ExtensionsManage) {
         let (bundle_version, key_generation): (i32, i32) = sqlx::query_as(
             "SELECT p.current_version,o.ork_generation FROM profiles p JOIN organizations o ON o.id=p.org_id WHERE p.id=$1 AND p.org_id=$2 AND p.deleted_at IS NULL")
@@ -3299,6 +3301,7 @@ async fn patch_profile_metadata(
 async fn delete_profile(
     mut db: auth::Db,
     Path(profile_id): Path<Uuid>,
+    headers: HeaderMap,
 ) -> ApiResult<Json<serde_json::Value>> {
     // Copied out so that reading it does not borrow the connection: a
     // handler needs both in the same expression constantly.
@@ -3312,11 +3315,22 @@ async fn delete_profile(
         return Err(ApiError::Denied(Perm::DeleteProfile));
     }
 
+    let mut tx = db.begin().await?;
+    auth::require_live_session(&mut tx, &caller, &headers).await?;
+    sqlx::query("SELECT profile_identity_lock($1)")
+        .bind(profile_id)
+        .execute(&mut *tx)
+        .await?;
+    auth::require_live_session(&mut tx, &caller, &headers).await?;
+    ensure_profile_ready(&mut tx, profile_id).await?;
+    let perms = rbac_guard::permissions_for_profile(&mut tx, caller.user_id, profile_id).await?;
+    if perms == PermSet::NONE { return Err(ApiError::NotFound); }
+    if !perms.has(Perm::DeleteProfile) { return Err(ApiError::Denied(Perm::DeleteProfile)); }
     let open: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM profile_locks WHERE profile_id = $1 AND expires_at > now())",
+        "SELECT EXISTS(SELECT 1 FROM profile_locks WHERE profile_id = $1 AND expires_at > clock_timestamp())",
     )
     .bind(profile_id)
-    .fetch_one(db.as_mut())
+    .fetch_one(&mut *tx)
     .await?;
     if open {
         return Err(ApiError::Conflict(
@@ -3326,15 +3340,16 @@ async fn delete_profile(
         ));
     }
 
-    let updated = sqlx::query("UPDATE profiles SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL")
+    let updated = sqlx::query("UPDATE profiles SET deleted_at = clock_timestamp() WHERE id = $1 AND deleted_at IS NULL")
         .bind(profile_id)
-        .execute(db.as_mut())
+        .execute(&mut *tx)
         .await?;
     if updated.rows_affected() == 0 {
         return Err(ApiError::NotFound);
     }
 
-    audit(db.as_mut(), &caller, "profile.delete", Some(profile_id), json!({})).await?;
+    audit(&mut tx, &caller, "profile.delete", Some(profile_id), json!({})).await?;
+    tx.commit().await?;
     Ok(Json(json!({ "deleted": true })))
 }
 
@@ -4479,6 +4494,10 @@ pub struct LockRequest {
     /// Only honoured with manage_access, and always audited.
     #[serde(default)]
     force: bool,
+    /// Old clients omit this. They remain compatible before any destructive
+    /// reset, but are rejected before receiving a lease after epoch rotation.
+    #[serde(default)]
+    data_epoch_supported: bool,
 }
 
 async fn require_launch_authority(
@@ -4516,6 +4535,22 @@ async fn acquire_lock(
 
     let mut tx = db.begin().await?;
     sqlx::query("SELECT profile_identity_lock($1)").bind(profile_id).execute(&mut *tx).await?;
+    let resetting: bool = sqlx::query_scalar(
+        "SELECT reset_phase = 'erasing' FROM profiles WHERE id=$1 AND deleted_at IS NULL",
+    )
+    .bind(profile_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten()
+    .unwrap_or(false);
+    if resetting {
+        return Err(ApiError::Conflict("identity.resetIncomplete".into()));
+    }
+    let epoch: i64 = sqlx::query_scalar("SELECT data_epoch FROM profiles WHERE id=$1 AND deleted_at IS NULL")
+        .bind(profile_id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+    if epoch > 0 && !req.data_epoch_supported {
+        return Err(ApiError::Conflict("identity.resetClientUpgrade".into()));
+    }
     // The identity wait may outlive the authenticated session or its grant.
     require_launch_authority(&mut tx, &caller, &headers, profile_id, req.force).await?;
 
@@ -4647,6 +4682,7 @@ async fn launch_spec(db: &mut sqlx::PgConnection, profile_id: Uuid) -> ApiResult
         name: String,
         persona_id: String,
         fp_seed: Vec<u8>,
+        data_epoch: i64,
         timezone: Option<String>,
         languages: Vec<String>,
         start_urls: Vec<String>,
@@ -4666,7 +4702,7 @@ async fn launch_spec(db: &mut sqlx::PgConnection, profile_id: Uuid) -> ApiResult
     // organisation must still produce a spec -- with no generation, which the
     // shell and the agent treat as "not checked".
     let row: Row = sqlx::query_as(
-        "SELECT f.name, f.persona_id, f.fp_seed, f.timezone, f.languages, f.start_urls, f.overrides,                 x.id AS px_id, x.kind::text AS px_kind, x.host AS px_host, x.port AS px_port,                 x.credentials_enc, x.wrapped_dek, f.wrapped_cookie_key,                 (SELECT o.ork_generation FROM organizations o WHERE o.id = f.org_id) AS key_generation          FROM profiles f          LEFT JOIN proxies x ON x.id = f.proxy_id AND x.deleted_at IS NULL          WHERE f.id = $1 AND f.deleted_at IS NULL",
+        "SELECT f.name, f.persona_id, f.fp_seed, f.data_epoch, f.timezone, f.languages, f.start_urls, f.overrides,                 x.id AS px_id, x.kind::text AS px_kind, x.host AS px_host, x.port AS px_port,                 x.credentials_enc, x.wrapped_dek, f.wrapped_cookie_key,                 (SELECT o.ork_generation FROM organizations o WHERE o.id = f.org_id) AS key_generation          FROM profiles f          LEFT JOIN proxies x ON x.id = f.proxy_id AND x.deleted_at IS NULL          WHERE f.id = $1 AND f.deleted_at IS NULL",
     )
     .bind(profile_id)
     .fetch_optional(&mut *db)
@@ -4719,6 +4755,7 @@ async fn launch_spec(db: &mut sqlx::PgConnection, profile_id: Uuid) -> ApiResult
         name: row.name,
         persona_id: row.persona_id,
         fp_seed,
+        data_epoch: row.data_epoch,
         timezone,
         languages,
         overrides: row.overrides.0,
@@ -5477,6 +5514,25 @@ pub fn max_bundle_bytes() -> usize {
         .unwrap_or(1024 * 1024 * 1024)
 }
 
+/// Shared persistent barrier for the cross-device destructive reset. The
+/// operation rows are actor-scoped, so ordinary profile paths must consult the
+/// profile row instead of trying to infer the barrier from a caller's history.
+pub(crate) async fn ensure_profile_ready(
+    conn: &mut sqlx::PgConnection,
+    profile_id: Uuid,
+) -> ApiResult<()> {
+    let phase: Option<String> = sqlx::query_scalar(
+        "SELECT reset_phase FROM profiles WHERE id=$1 AND deleted_at IS NULL",
+    )
+    .bind(profile_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if phase.as_deref() == Some("erasing") {
+        return Err(ApiError::Conflict("identity.resetIncomplete".into()));
+    }
+    Ok(())
+}
+
 async fn upload_bundle(
     State(state): State<Arc<AppState>>,
     mut db: auth::Db,
@@ -5522,6 +5578,7 @@ async fn upload_bundle(
     let base_version: i32 = header("x-fury-base-version")
         .and_then(|v| v.parse().ok())
         .ok_or_else(|| ApiError::BadRequest("missing x-fury-base-version".into()))?;
+    let data_epoch: Option<i64> = header("x-fury-data-epoch").and_then(|v| v.parse().ok());
     // The organisation key generation the bundle's key was derived from, as
     // the shell checked it at launch. Absent from an agent older than the
     // check, which is let through as before.
@@ -5556,6 +5613,23 @@ async fn upload_bundle(
              lapsed while the browser was running. Nothing was overwritten"
                 .into(),
         ));
+    }
+    let (resetting, current_epoch): (bool, i64) = sqlx::query_as(
+        "SELECT reset_phase='erasing', data_epoch FROM profiles WHERE id=$1 AND deleted_at IS NULL",
+    )
+    .bind(profile_id)
+    .fetch_optional(db.as_mut())
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if resetting {
+        return Err(ApiError::Conflict("identity.resetIncomplete".into()));
+    }
+    if (current_epoch > 0 && data_epoch.is_none()) || data_epoch.is_some_and(|value| value != current_epoch) {
+        return Err(ApiError::Conflict(if current_epoch > 0 && data_epoch.is_none() {
+            "identity.resetClientUpgrade"
+        } else {
+            "identity.changed"
+        }.into()));
     }
 
     // Streamed to a temporary file, hashed on the way past, and only then moved
@@ -5644,16 +5718,28 @@ async fn upload_bundle(
     }
 
     let mut tx = db.begin().await?;
+    sqlx::query("SELECT profile_identity_lock($1)").bind(profile_id).execute(&mut *tx).await?;
 
     // FOR UPDATE, inside the transaction that records the version: two uploads
     // that both read version 5 would otherwise both move their file to
     // 6.bundle, the second over the first, and one row would end up naming the
     // other's bytes. The second now waits here, then reads 6 and gets the 409.
-    let current: i32 = sqlx::query_scalar("SELECT current_version FROM profiles WHERE id = $1 FOR UPDATE")
+    let (current, reset_phase, epoch): (i32, String, i64) = sqlx::query_as("SELECT current_version, reset_phase, data_epoch FROM profiles WHERE id = $1 FOR UPDATE")
         .bind(profile_id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(ApiError::NotFound)?;
+
+    if reset_phase != "ready" {
+        return Err(ApiError::Conflict("identity.resetIncomplete".into()));
+    }
+    if (epoch > 0 && data_epoch.is_none()) || data_epoch.is_some_and(|value| value != epoch) {
+        return Err(ApiError::Conflict(if epoch > 0 && data_epoch.is_none() {
+            "identity.resetClientUpgrade"
+        } else {
+            "identity.changed"
+        }.into()));
+    }
 
     if base_version != current {
         return Err(ApiError::Conflict(format!(
@@ -5798,6 +5884,17 @@ async fn download_bundle(
         return Err(ApiError::Denied(Perm::Launch));
     }
 
+    let (resetting, data_epoch): (bool, i64) = sqlx::query_as(
+        "SELECT reset_phase='erasing', data_epoch FROM profiles WHERE id=$1 AND deleted_at IS NULL",
+    )
+    .bind(profile_id)
+    .fetch_optional(db.as_mut())
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if resetting {
+        return Err(ApiError::Conflict("identity.resetIncomplete".into()));
+    }
+
     let row: Option<(i32, String, Vec<u8>)> = sqlx::query_as(
         "SELECT version, s3_key, wrapped_dek FROM bundles
          WHERE profile_id = $1 ORDER BY version DESC LIMIT 1",
@@ -5822,6 +5919,7 @@ async fn download_bundle(
     if held {
         let mut response = axum::http::StatusCode::NOT_MODIFIED.into_response();
         response.headers_mut().insert("x-fury-version", version.to_string().parse().unwrap());
+        response.headers_mut().insert("x-fury-data-epoch", data_epoch.to_string().parse().unwrap());
         response.headers_mut().insert(axum::http::header::ETAG, etag.parse().unwrap());
         return Ok(response);
     }
@@ -5844,6 +5942,7 @@ async fn download_bundle(
     let mut response = bytes.into_response();
     let headers = response.headers_mut();
     headers.insert("x-fury-version", version.to_string().parse().unwrap());
+    headers.insert("x-fury-data-epoch", data_epoch.to_string().parse().unwrap());
     headers.insert(axum::http::header::ETAG, etag.parse().unwrap());
     headers.insert(
         "x-fury-wrapped-key",

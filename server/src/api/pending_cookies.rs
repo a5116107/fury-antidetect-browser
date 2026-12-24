@@ -82,6 +82,7 @@ async fn context(conn: &mut sqlx::PgConnection, caller: &Caller, id: Uuid) -> Ap
         .bind(id)
         .execute(&mut *conn)
         .await?;
+    super::ensure_profile_ready(&mut *conn, id).await?;
     let row: Option<ProfileContext> = sqlx::query_as(
         "SELECT fp_seed,persona_id,overrides,timezone,languages,identity_revision FROM profiles WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL FOR UPDATE")
         .bind(id).bind(caller.org_id).fetch_optional(&mut *conn).await?;

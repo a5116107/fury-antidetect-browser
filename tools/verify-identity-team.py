@@ -4,11 +4,12 @@
 
 import concurrent.futures
 import hashlib
+from pathlib import Path
 import time
 import uuid
 
 
-def verify(api, owner, member, stranger, proxy, inspect):
+def verify(api, owner, member, stranger, proxy, inspect, home):
     token = owner["token"]
     member_token = member["token"]
     project = api("POST", "/v1/projects", token, dict(name="Identity fixture"))["id"]
@@ -46,7 +47,7 @@ def verify(api, owner, member, stranger, proxy, inspect):
                     request_id=str(uuid.uuid4()),
                     mode=mode,
                     copy=None
-                    if mode == "replace"
+                    if mode in ("replace", "reset")
                     else dict(
                         name="New identity copy",
                         proxy=True,
@@ -71,12 +72,13 @@ def verify(api, owner, member, stranger, proxy, inspect):
     api("GET", path, member_token, expected=403)
     grant(["view", "edit_fingerprint"])
     original = api("GET", path, member_token)
-    for actor in (token, member_token):
-        status, denied = api("POST", path, actor, dict(action="prepare", request=dict(
-            request_id=str(uuid.uuid4()), mode="reset", copy=None)), expected=(400,))
-        assert status == 400 and "identity.localOnly" in str(denied)
-        assert api("GET", path, member_token) == original
-    print("IDENTITY_TEAM_RESET_BOUNDARY: PASS (actual PG/server rejects local-only reset for owner and member; no seed, record or synchronized data mutation)", flush=True)
+    status, denied = api("POST", path, member_token, dict(
+        action="prepare", request=dict(
+            request_id=str(uuid.uuid4()), mode="reset", copy=None
+        )
+    ), expected=(400, 403))
+    assert denied.get("missing_permission") == "reset_profile", denied
+    assert api("GET", path, member_token) == original
     plan = prepare(member_token)
     assert api("GET", path, member_token)["seed"] == original["seed"], (
         "Preview changes no identity"
@@ -416,6 +418,78 @@ def verify(api, owner, member, stranger, proxy, inspect):
                 inspect(f"UPDATE org_members SET role='member' WHERE org_id='{owner['org_id']}' AND user_id='{member['user_id']}';")
             grant(["view", "edit_fingerprint", "create_profile"])
             assert api("GET", path, member_token)["version"] == api("GET", path, token)["version"], "Independent sessions retain ordinary access"
+    # Team reset is the destructive cross-device path. Exercise it after the
+    # ordinary identity/authority checks so its new generation does not change
+    # the fixtures used by the preceding compatibility assertions.
+    grant(["view", "edit_fingerprint", "reset_profile"])
+    payload = b"bundle bytes that must be erased"
+    bundle = Path(home) / "bundles" / profile / "1.bundle"
+    bundle.parent.mkdir(parents=True, exist_ok=True)
+    bundle.write_bytes(payload)
+    inspect(
+        f"INSERT INTO bundles (id, profile_id, version, kind, s3_key, size_bytes, sha256, wrapped_dek, uploaded_by) "
+        f"VALUES ('{uuid.uuid4()}'::uuid, '{profile}'::uuid, 1, 'snapshot', '{profile}/1.bundle', "
+        f"{len(payload)}, decode('00','hex'), decode('00','hex'), '{owner['user_id']}'::uuid); "
+        f"UPDATE profiles SET current_version=1 WHERE id='{profile}'::uuid;"
+    )
+    reset_plan = api(
+        "POST", path, member_token, dict(
+            action="prepare",
+            request=dict(request_id=str(uuid.uuid4()), mode="reset", copy=None),
+        )
+    )
+    assert reset_plan["plan"]["mode"] == "reset"
+    assert reset_plan["reset"]["phase"] == "prepared"
+    assert reset_plan["reset"]["files"] >= 1 and reset_plan["reset"]["bytes"] >= len(payload)
+    reset_command = dict(
+        operation_id=reset_plan["plan"]["operation_id"],
+        expected_version=reset_plan["plan"]["expected_version"],
+        data_version=reset_plan["reset"]["version"],
+        ack=True,
+        erase_data=True,
+    )
+    lease = api(
+        "POST", f"/v1/profiles/{profile}/lock", token,
+        dict(machine_id="reset-holder", machine_name="Reset holder", force=False,
+             data_epoch_supported=True),
+    )
+    status, blocked = api(
+        "POST", path, member_token,
+        dict(action="reset", request=reset_command), expected=(400,)
+    )
+    assert status == 400 and blocked.get("message") == "identity.running"
+    api(
+        "POST", f"/v1/profiles/{profile}/unlock", token,
+        dict(lock_token=lease["lock_token"]),
+    )
+    receipt = api("POST", path, member_token, dict(action="reset", request=reset_command))
+    assert receipt["mode"] == "reset" and receipt["state"] == "applied"
+    assert receipt["seed"] == reset_plan["plan"]["next_seed"]
+    assert not bundle.exists(), "team reset removes the server-side bundle bytes"
+    assert inspect(
+        f"SELECT data_epoch::text||':'||current_version::text||':'||reset_phase FROM profiles WHERE id='{profile}'::uuid;"
+    ) == "1:0:ready"
+    assert api("POST", path, member_token, dict(action="reset", request=reset_command)) == receipt
+    status, old_client = api(
+        "POST", f"/v1/profiles/{profile}/lock", token,
+        dict(machine_id="legacy-client", machine_name="Legacy client", force=False),
+        expected=(409,),
+    )
+    assert status == 409 and old_client.get("message") == "identity.resetClientUpgrade"
+    current = api(
+        "POST", f"/v1/profiles/{profile}/lock", token,
+        dict(machine_id="new-client", machine_name="New client", force=False,
+             data_epoch_supported=True),
+    )
+    assert current["spec"]["data_epoch"] == 1
+    api(
+        "POST", f"/v1/profiles/{profile}/unlock", token,
+        dict(lock_token=current["lock_token"]),
+    )
+    print(
+        "IDENTITY_TEAM_RESET: PASS (explicit reset_profile denial/grant; independent preview and confirmation; running lease barrier; bundle bytes and DB version erased; epoch rotated; legacy lock fenced; upgraded lock returns current epoch)",
+        flush=True,
+    )
     api("DELETE", f"/v1/projects/{project}", token)
     api("DELETE", f"/v1/org/domain-lists/{domain_list}", token)
     print("IDENTITY_TEAM_WAIT_AUTHORITY: PASS (actual HTTP/PG; identity/profile/operation/audit waits; session and fingerprint/create revocation; status/replays; zero denied mutations)", flush=True)

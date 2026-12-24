@@ -2790,6 +2790,7 @@ async fn take_and_launch(
         "machine_id": state.machine_id(),
         "machine_name": settings::machine_name(),
         "force": force,
+        "data_epoch_supported": true,
     });
     let grant: LockGrant = state
         .call(
@@ -2948,6 +2949,7 @@ fn team_launch_params(state: &AppState, grant: &LockGrant, actor: &serde_json::V
             "profile_key": hex(&profile_key),
             "cookie_key": hex(&cookie_key),
             "key_generation": spec.key_generation,
+            "data_epoch": spec.data_epoch,
             "has_pending_cookies": grant.has_pending_cookies,
         }))
 }
@@ -5463,7 +5465,7 @@ async fn extension_call(state: &AppState, origin: Option<&str>, method: &str, mu
     sync_org_personas(state).await;
     if cookie_actor(state,Some("team"))? != Some(actor.clone()) {return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged"));}
     let grant: LockGrant = state.call_to(base,Some(token),reqwest::Method::POST,
-        &format!("/v1/profiles/{id}/lock"), Body::Json(serde_json::json!({"machine_id":state.machine_id(),"machine_name":settings::machine_name(),"force":false}))).await?;
+        &format!("/v1/profiles/{id}/lock"), Body::Json(serde_json::json!({"machine_id":state.machine_id(),"machine_name":settings::machine_name(),"force":false,"data_epoch_supported":true}))).await?;
     let result = async {
         if cookie_actor(state,Some("team"))? != Some(actor.clone()) {return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged"));}
         if !grant.spec.overrides.core_version.as_deref().is_some_and(|v|fury_shared::overrides::camoufox_version(v).is_some()) {
@@ -5774,12 +5776,12 @@ pub async fn delete_blocklist(name: String) -> R<serde_json::Value> {
     Ok(crate::agent::call("blocklists.delete", serde_json::json!({ "name": name })).await?)
 }
 
-/// Identity operations use one Agent/server contract; full reset is local only.
+/// Identity operations use one Agent/server contract. Team reset is a distinct
+/// server permission and never falls back to the local filesystem path.
 #[tauri::command]
 pub async fn profile_identity(state: State<'_, AppState>, id: String, origin: Option<String>, action: String, request: Option<serde_json::Value>) -> R<serde_json::Value> {
     let id=uuid::Uuid::parse_str(&id).map_err(|_|ApiErr::coded("identity.invalid", "Invalid environment identity"))?.to_string();
     if !matches!(action.as_str(), "status"|"prepare"|"commit"|"restore"|"reset") { return Err(ApiErr::coded("identity.invalid", "Unknown identity operation")); }
-    if !local_for(&state, origin.as_deref()) && (action=="reset" || request.as_ref().is_some_and(|value|value["mode"]=="reset")) { return Err(ApiErr::coded("identity.localOnly", "Full browser-data reset is available for local environments")); }
     let actor = cookie_actor(&state, origin.as_deref())?;
     let out = if local_for(&state, origin.as_deref()) {
         crate::agent::call("profiles.identity", serde_json::json!({"id":id,"action":action,"request":request})).await?

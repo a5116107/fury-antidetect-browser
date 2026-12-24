@@ -5977,3 +5977,30 @@ The maintained handler now reuses one `require_launch_authority` function for th
 Windows and Linux full Server suites each passed 81 / 0 failed / 0 ignored against actual non-superuser PostgreSQL, with no database skips; strict all-target Clippy/build passed on both. Both newly built Server processes passed the same actual HTTP identity and launch matrix, including normal/forced/conflicting locks; session revocation, normal/OIDC expiry and disabled accounts; Launch/ManageAccess withdrawal; narrowed export/reveal with current domain restrictions; unchanged denied lease/profile/operation/audit state and independent owner recovery. The HTTP verifier's added independent-owner check initially kept a lease and made project cleanup return 409: it now unlocks the exact returned lease and removes its domain list before emitting final PASS. A concurrent Linux invocation was rejected before allocating anything while Windows owned the shared fixture name; the successful checks ran sequentially. These observations are retained separately from the final exit-0 logs.
 
 Final Windows Server SHA-256 is `053125667c973482ee0cf32ef53e91a0c50dc3bf6873f24f532014e059d7de42`; Linux is `00b239bc39d792a025c8cf1a2927df5601840069499017156a6bea7bd321f1d0`. Owned fixture processes and tmpfs PostgreSQL containers exited and were reclaimed without persistent volumes; existing Docker/WSL, real profile data, installed app and protected historical cleanup objects remain untouched. STATE and PM §38.7.2.2 retain AG05 team-reset generation/old-client fencing as open work. Global totals remain 57 = 30 verified / 20 partial / 7 pending.
+
+## 2026-12-24 AG05 team reset generation fence
+
+The remaining team-reset boundary is now implemented in the existing identity
+protocol. `reset_profile` is a new stable permission bit (8192); legacy numeric
+grants are not expanded. Preview and confirmation are independent, owner-bound
+and version-bound. The server sets `profiles.reset_phase=erasing` before
+removing bundle files and rows, pending cookies and leases, then rotates the
+fingerprint seed, clears the bundle version and increments `profiles.data_epoch`.
+A failed erase keeps the durable barrier and the same receipt for continuation;
+an applied reset replays its original receipt.
+
+Every ordinary profile mutation and data transfer checks the barrier. After the
+first reset, lock/upload requests from clients missing `data_epoch_supported`
+are rejected before a lease is issued. The Agent treats epoch zero as the
+compatibility baseline and, when the epoch changes, removes the local browser
+tree plus recovery/unsynced markers before core startup. Server credentials and
+autofill records remain outside the browser-data bundle by contract.
+
+Evidence: the real disposable PostgreSQL HTTP verifier passed explicit denial,
+preview, lease blocking, bundle-file removal, epoch rotation, legacy-client
+fencing, modern-client launch and receipt replay (`IDENTITY_TEAM_RESET: PASS`);
+the existing identity wait/launch checks also passed. The full real-PG suite
+passed 82/82 and reclaimed its tmpfs fixture. Strict Clippy passed for
+shared/server/agent/desktop and the Desktop TypeScript/Vite production build
+passed. AG05 remains partial until its other original dependencies and global
+acceptance are closed; global totals remain 57 = 30 verified / 20 partial / 7 pending.

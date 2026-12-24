@@ -2801,6 +2801,33 @@ IDENTITY_TEAM_WAIT_AUTHORITY及IDENTITY_TEAM的PASS；普通／强制／冲突�
 `00b239bc39d792a025c8cf1a2927df5601840069499017156a6bea7bd321f1d0`。
 此处闭合现有团队启动的授权缺口；团队跨设备重置和原57父项计数保持。
 
+##### 38.7.2.3 团队跨设备完整重置与旧客户端代际屏障（2026-12-24）
+
+补齐原团队 reset 缺口，仍不提前关闭 AG05 或改变原57父项计数。新增独立
+`reset_profile` 权限（旧数字 grant 不隐式获得），复用现有 identity preview／
+receipt／RLS／profile lock；普通 identity commit 永不擦除浏览器数据。
+服务端迁移0031给`profiles`增加单调`data_epoch`和持久`reset_phase`。确认时独立
+校验权限、operation owner、配置版本、数据版本、`ack`与`erase_data`，先写
+`erasing`屏障，再删除 bundle 文件／数据库记录、pending Cookie 与 lease，轮换
+seed、清零版本并递增 epoch；失败保留屏障和同一 receipt，修复后可继续，完成后
+幂等重放原回执。浏览器目录内的 Cookie、登录、历史、书签、密码、扩展与站点
+数据随 bundle 删除；独立的服务端 credentials/autofill 库不属于该浏览器目录，
+按既有合同保留。
+
+Agent 在团队启动前比较服务器 epoch：首次看到 epoch 0 只建立 baseline，不误删
+已有本地数据；观察到新 epoch 时先删本地 profile、core-recovery、unsynced 与
+epoch marker，再允许核心读取目录。新 epoch 大于零时，缺少
+`data_epoch_supported` 的旧 lock/upload 被拒绝；现代客户端拿到当前 epoch 后
+继续。普通启动、metadata、pending Cookie、bundle upload/download 与 profile
+delete 均检查持久屏障，避免旧客户端在 reset 中继续写入或回传旧 bundle。
+
+真实验收：`python -B tools/verify-profile-metadata-team.py --server
+target/debug/fury-server.exe --identity-only` 输出`IDENTITY_TEAM_RESET: PASS`，
+并同时通过等待后的会话／权限、启动限制与最终`IDENTITY_TEAM`；真实 PG 套件
+`python -B tools/verify-profile-group-schema.py --server-tests`为82/82，通过后
+临时 tmpfs PostgreSQL 与服务已回收。源码编译、严格 Clippy（shared/server/
+agent/desktop）及 Desktop TypeScript/Vite production build 通过。
+
 #### 38.7.3 类型化缓存兼容适配合同（2026-12-18）
 
 沿原第6路由接入现有`api_cookie_command`及签名`site_plan/site_apply`，不另建清理器。

@@ -16,7 +16,8 @@ export function ProfileIdentity({profile,scope,onBusy,onSeed}:{profile:Profile;s
   const flight=useRef(false),alive=useRef(true),panel=useRef<HTMLElement>(null);
   const persist=(id:string,action:"prepare"|"commit"|"restore"|"reset")=>sessionStorage.setItem(key,JSON.stringify({id,action}));
   const key=`fury.identity.pending:${scope}:${profile.origin}:${profile.id}`;
-  const canEdit=profile.origin==="local"||profile.permissions.includes("edit_fingerprint");
+  const canReset=profile.origin==="local"||profile.permissions.includes("reset_profile");
+  const canEdit=profile.origin==="local"||profile.permissions.includes("edit_fingerprint")||canReset;
   const gecko=isGeckoVersion(profile.overrides?.core_version);
   const canCopy=profile.origin==="local"||profile.permissions.includes("create_profile");
   useLayoutEffect(()=>{onBusy(busy);return()=>onBusy(false)},[busy,onBusy]);
@@ -85,7 +86,7 @@ export function ProfileIdentity({profile,scope,onBusy,onSeed}:{profile:Profile;s
         <label className="check"><input type="radio" name="identity-mode" checked={mode==="copy"} disabled={!canCopy} onChange={()=>setMode("copy")} />{t("identity.copy")}</label>
         <p className="hint">{t("identity.copyData")}</p>
         <label className="check"><input type="radio" name="identity-mode" checked={mode==="replace"} disabled={gecko} onChange={()=>setMode("replace")} />{t("identity.replace")}</label>
-        {profile.origin==="local"&&<label className="check"><input type="radio" name="identity-mode" checked={mode==="reset"} onChange={()=>setMode("reset")} />{t("identity.reset")}</label>}
+        {canReset&&<label className="check"><input type="radio" name="identity-mode" checked={mode==="reset"} onChange={()=>setMode("reset")} />{t("identity.reset")}</label>}
         {mode==="copy"?<div className="identityOptions">
           <label htmlFor="identity-name">{t("pd.name")}<input id="identity-name" maxLength={160} value={copy.name} onChange={e=>setCopy({...copy,name:e.target.value})}/></label>
           {(["proxy","locale","start_urls","annotations"] as const).map(option=><label className="check" key={option}><input type="checkbox" checked={copy[option]} onChange={e=>setCopy({...copy,[option]:e.target.checked})}/>{t(`identity.option.${option}`)}</label>)}

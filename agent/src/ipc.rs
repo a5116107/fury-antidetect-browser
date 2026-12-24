@@ -78,6 +78,7 @@ struct TeamKeys {
     /// organisation key has been rotated -- see migration 0020.
     cookie_key: Option<[u8; 32]>,
     key_generation: Option<i32>,
+    data_epoch: i64,
 }
 
 #[derive(Default)]
@@ -118,6 +119,7 @@ impl LaunchRequest {
                 has_pending_cookies: params["has_pending_cookies"].as_bool().unwrap_or(false),
                 key_generation: params.get("key_generation").filter(|v|!v.is_null())
                     .map(|v|v.as_i64().and_then(|g|i32::try_from(g).ok()).ok_or_else(||anyhow::anyhow!("ck.accessChanged"))).transpose()?,
+                data_epoch: params.get("data_epoch").and_then(|v| v.as_i64()).unwrap_or(0),
             })
         }).transpose()?;
         let headless = match params.get("headless") {
@@ -262,6 +264,7 @@ struct Running {
     /// checked it. Sent with the bundle so a server whose key has been
     /// replaced since refuses it instead of storing what nobody can open.
     key_generation: Option<i32>,
+    data_epoch: i64,
     /// Proof that this machine is the one running the browser. The server
     /// requires it on upload, so it has to outlive the heartbeat that also
     /// uses it — the push happens after the browser is already gone.
@@ -3539,7 +3542,15 @@ impl Agent {
                 // mean somebody else uploaded to the same fresh id, which is
                 // worth failing on rather than overwriting.
                 let version = server
-                    .push_bundle(&remote_id, &sealed, 0, &lock_token, None, None)
+                    .push_bundle(crate::sync::BundleUpload {
+                        profile_id: &remote_id,
+                        sealed: &sealed,
+                        base_version: 0,
+                        lock_token: &lock_token,
+                        key_generation: None,
+                        data_epoch: 0,
+                        action: None,
+                    })
                     .await?;
 
                 Ok(json!({
@@ -3939,6 +3950,32 @@ impl Agent {
         Ok(pulled_version)
     }
 
+    fn reconcile_team_data_epoch(profile_id: &str, epoch: i64) -> anyhow::Result<()> {
+        let seen = crate::unsynced::epoch(profile_id)?;
+        if seen.is_some_and(|value| value > epoch) {
+            return Err(Coded { code: "ck.accessChanged", message: "ck.accessChanged".into() }.into());
+        }
+        if seen.is_none() && epoch == 0 {
+            // Epoch zero is the pre-reset generation. A client upgraded after
+            // this profile already had local data has no marker yet, but that
+            // is not evidence that a reset happened. Establish the baseline
+            // without deleting the profile.
+            crate::unsynced::record_epoch(profile_id, epoch)?;
+            return Ok(());
+        }
+        if seen != Some(epoch) {
+            // The server has committed a destructive reset. Erase the local
+            // browser tree and recovery markers before any core can inspect
+            // the directory. A missing directory is a valid first open.
+            for path in crate::store::Store::identity_reset_paths(profile_id)? {
+                crate::store::Store::erase_identity_root(&path)
+                    .map_err(|_| Coded { code: "identity.resetIncomplete", message: "identity.resetIncomplete".into() })?;
+            }
+            crate::unsynced::record_epoch(profile_id, epoch)?;
+        }
+        Ok(())
+    }
+
     async fn launch_with_operation(
         &self,
         profile_id: &str,
@@ -3951,6 +3988,7 @@ impl Agent {
         self.cancel_idle_exit();
         let profile_key = team.as_ref().map(|t| t.profile_key);
         let key_generation = team.as_ref().and_then(|t| t.key_generation);
+        let data_epoch = team.as_ref().map(|t| t.data_epoch).unwrap_or(0);
         // A team launch is one server, actor, profile and lease. Missing pieces
         // must never turn a remote profile into an unrestricted local launch.
         let team_launch = inline.is_some() || server.is_some() || team.is_some() || lock_token.is_some();
@@ -4023,6 +4061,9 @@ impl Agent {
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("no such profile"))?,
         };
+        if team.is_some() {
+            Self::reconcile_team_data_epoch(&profile.id, data_epoch)?;
+        }
         fury_shared::profile_startup::validate(&profile.start_urls)
             .map_err(|code|Coded{code,message:code.into()})?;
         if !from_server && uuid::Uuid::parse_str(profile_id).is_ok() {
@@ -4581,6 +4622,7 @@ impl Agent {
                 server: server.map(|s| (s, pulled_version)),
                 profile_key,
                 key_generation,
+                data_epoch,
                 lock_token,
                 heartbeat,
             },
@@ -4836,14 +4878,15 @@ impl Agent {
                     let pack_ms = pack_started.elapsed().as_millis() as u64;
                     let push_started = std::time::Instant::now();
                     let result = srv
-                        .push_bundle(
+                        .push_bundle(crate::sync::BundleUpload {
                             profile_id,
-                            &sealed,
-                            base,
-                            &token,
-                            entry.key_generation,
-                            extension.map(|_| fury_shared::api::ProfileDataAction::ExtensionsManage),
-                        )
+                            sealed: &sealed,
+                            base_version: base,
+                            lock_token: &token,
+                            key_generation: entry.key_generation,
+                            data_epoch: entry.data_epoch,
+                            action: extension.map(|_| fury_shared::api::ProfileDataAction::ExtensionsManage),
+                        })
                         .await;
                     let push_ms = push_started.elapsed().as_millis() as u64;
                     match &result {
@@ -5121,6 +5164,45 @@ fn str_param(params: &serde_json::Value, name: &str) -> anyhow::Result<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn first_epoch_zero_preserves_existing_team_data_then_new_epoch_erases_it() {
+        let _env = crate::ENV.lock().unwrap_or_else(|error| error.into_inner());
+        let home = crate::tmp::TempDir::new("team-data-epoch");
+        let previous = std::env::var_os("FURY_HOME");
+        std::env::set_var("FURY_HOME", &*home);
+        struct RestoreHome(Option<std::ffi::OsString>);
+        impl Drop for RestoreHome {
+            fn drop(&mut self) {
+                match self.0.take() {
+                    Some(value) => std::env::set_var("FURY_HOME", value),
+                    None => std::env::remove_var("FURY_HOME"),
+                }
+            }
+        }
+        let _restore = RestoreHome(previous);
+
+        let id = uuid::Uuid::now_v7().to_string();
+        let profile = paths::profile_dir(&id);
+        std::fs::create_dir_all(profile.join("Default")).unwrap();
+        let cookies = profile.join("Default/Cookies");
+        std::fs::write(&cookies, b"existing team session").unwrap();
+
+        Agent::reconcile_team_data_epoch(&id, 0).unwrap();
+        assert_eq!(std::fs::read(&cookies).unwrap(), b"existing team session");
+        assert_eq!(crate::unsynced::epoch(&id).unwrap(), Some(0));
+
+        Agent::reconcile_team_data_epoch(&id, 1).unwrap();
+        assert!(!profile.exists(), "a committed reset erases the old browser tree");
+        assert_eq!(crate::unsynced::epoch(&id).unwrap(), Some(1));
+
+        std::fs::create_dir_all(&profile).unwrap();
+        let fresh = profile.join("new-login");
+        std::fs::write(&fresh, b"new-generation data").unwrap();
+        Agent::reconcile_team_data_epoch(&id, 1).unwrap();
+        assert_eq!(std::fs::read(&fresh).unwrap(), b"new-generation data");
+        assert!(Agent::reconcile_team_data_epoch(&id, 0).is_err());
+    }
+
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn credential_tab_reads_require_the_current_team_launch_lease() {
@@ -5225,7 +5307,7 @@ mod tests {
             _cookie_bridge: None, run_id: uuid::Uuid::now_v7().to_string(), headless: true,
             gecko: false, child, _core_lease: None, proxy_lease_id: None,
             server: Some((crate::sync::Server { url, token: "fixture-session".into() }, 0)),
-            profile_key: None, key_generation: None, lock_token: Some("fixture-lease".into()),
+            profile_key: None, key_generation: None, data_epoch: 0, lock_token: Some("fixture-lease".into()),
             heartbeat: None, ws_endpoint: Some(ws), gecko_quit_port: None, health: None,
             task_run: None, tabs: Default::default(), background: true, relay: tokio::spawn(async {}),
         });
@@ -5539,6 +5621,7 @@ mod tests {
                     server: None,
                     profile_key: None,
                     key_generation: None,
+                    data_epoch: 0,
                     lock_token: None,
                     heartbeat: None,
                     ws_endpoint: None,
@@ -5689,7 +5772,7 @@ mod tests {
         agent.running.lock().await.insert(profile.into(),Running {
             _cookie_bridge: None,
             run_id:uuid::Uuid::now_v7().to_string(),headless:false,gecko:false,child,
-            _core_lease:None,proxy_lease_id:None,server:None,profile_key:None,key_generation:None,
+            _core_lease:None,proxy_lease_id:None,server:None,profile_key:None,key_generation:None,data_epoch:0,
             lock_token:None,heartbeat:None,ws_endpoint:Some(endpoint),gecko_quit_port:None,health:None,task_run:None,
             tabs:Default::default(),background:false,relay:tokio::spawn(async {}),
         });
@@ -5840,7 +5923,7 @@ mod tests {
         agent.running.lock().await.insert(profile_id.into(), super::Running {
             run_id: "test-run".into(), headless: false, gecko: false,
             child, proxy_lease_id: Some(lease.id.clone()), server: None, profile_key: None,
-            key_generation: None, lock_token: None, heartbeat: None,
+            key_generation: None, data_epoch: 0, lock_token: None, heartbeat: None,
             _cookie_bridge: None, _core_lease: None, ws_endpoint: None, gecko_quit_port: None, health: None, task_run: None, tabs: Default::default(), background: false, relay: tokio::spawn(async {}),
         });
         let stopped = agent.stop(profile_id).await.unwrap();
@@ -6140,6 +6223,7 @@ mod exit_check_tests {
                 server: None,
                 profile_key: None,
                 key_generation: None,
+                data_epoch: 0,
                 lock_token: None,
                 heartbeat: None,
                 ws_endpoint: None,
